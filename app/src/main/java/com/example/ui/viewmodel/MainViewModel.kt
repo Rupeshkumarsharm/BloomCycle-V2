@@ -181,6 +181,8 @@ class MainViewModel(
   @Volatile
   private var pendingSafAction: PendingSafAction? = null
 
+  private val dailyEntrySaveMutex = Mutex()
+
   private data class IndexedEntries(
     val entries: List<DailyEntry>,
     val byDate: Map<CycleDate, DailyEntry>
@@ -806,9 +808,11 @@ class MainViewModel(
 
   fun saveDailyEntry(entry: DailyEntry) {
     viewModelScope.launch {
-      if (!isAuthenticatedSession()) return@launch
-      repository.saveDailyEntry(entry)
-      showSavedStatus("Saved locally")
+      dailyEntrySaveMutex.withLock {
+        if (!isAuthenticatedSession()) return@withLock
+        repository.saveDailyEntry(entry)
+        showSavedStatus("Saved locally")
+      }
     }
   }
 

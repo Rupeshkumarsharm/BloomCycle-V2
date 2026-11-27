@@ -1,0 +1,54 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Subtle stem -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,27 C24.3,34 25.4,40.5 26.8,44.5"
+        android:strokeWidth="1.9"
+        android:strokeColor="#8E3A55"
+        android:strokeLineCap="round" />
+
+    <!-- Top petal (notched sakura silhouette) -->
+    <path
+        android:fillColor="#F37BA0"
+        android:pathData="M24,23.2 C20.4,18.2 18.8,11.6 20.6,7.0 C21.4,5.0 22.8,5.2 24.0,7.5 C25.2,5.2 26.6,5.0 27.4,7.0 C29.2,11.6 27.6,18.2 24,23.2 Z" />
+
+    <!-- Upper-right petal -->
+    <path
+        android:fillColor="#F586A9"
+        android:pathData="M24.8,23.8 C28.2,18.6 34.4,15.0 39.2,15.6 C41.4,15.9 41.5,17.3 39.5,19.1 C42.0,19.6 42.6,21.0 40.9,22.4 C37.2,25.5 30.6,26.1 24.8,23.8 Z" />
+
+    <!-- Lower-right petal -->
+    <path
+        android:fillColor="#EE749A"
+        android:pathData="M24.6,24.8 C30.4,26.0 35.4,30.6 36.4,35.4 C36.8,37.5 35.5,38.1 33.2,36.8 C33.5,39.3 32.3,40.3 30.4,39.2 C26.2,36.8 23.7,30.8 24.6,24.8 Z" />
+
+    <!-- Lower-left petal -->
+    <path
+        android:fillColor="#EE749A"
+        android:pathData="M23.4,24.8 C24.3,30.8 21.8,36.8 17.6,39.2 C15.7,40.3 14.5,39.3 14.8,36.8 C12.5,38.1 11.2,37.5 11.6,35.4 C12.6,30.6 17.6,26.0 23.4,24.8 Z" />
+
+    <!-- Upper-left petal -->
+    <path
+        android:fillColor="#F586A9"
+        android:pathData="M23.2,23.8 C17.4,26.1 10.8,25.5 7.1,22.4 C5.4,21.0 6.0,19.6 8.5,19.1 C6.5,17.3 6.6,15.9 8.8,15.6 C13.6,15.0 19.8,18.6 23.2,23.8 Z" />
+
+    <!-- Delicate white inner petal veins / stamens -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M24,23.8 L24,15.6 M24,23.8 L31.6,21.2 M24,23.8 L28.8,30.4 M24,23.8 L19.2,30.4 M24,23.8 L16.4,21.2"
+        android:strokeWidth="1.15"
+        android:strokeColor="#FFF7F9"
+        android:strokeLineCap="round" />
+
+    <!-- Center blossom core -->
+    <path
+        android:fillColor="#FFF5F7"
+        android:pathData="M24,22.0 A2.0,2.0 0 1,0 24,26.0 A2.0,2.0 0 1,0 24,22.0 Z" />
+    <path
+        android:fillColor="#D65A7F"
+        android:pathData="M24,22.9 A1.1,1.1 0 1,0 24,25.1 A1.1,1.1 0 1,0 24,22.9 Z" />
+</vector>

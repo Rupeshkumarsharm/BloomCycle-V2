@@ -21,6 +21,13 @@
 -keep @kotlinx.serialization.Serializable class com.example.ui.navigation.** {
     public static final ** INSTANCE;
     public kotlinx.serialization.KSerializer serializer();
+    *;
+}
+-keep class com.example.ui.navigation.**$Companion {
+    public kotlinx.serialization.KSerializer serializer();
+}
+-keep class com.example.ui.navigation.**$$serializer {
+    *;
 }
 -keep @kotlinx.serialization.Serializable class com.example.util.CycleDate {
     *;

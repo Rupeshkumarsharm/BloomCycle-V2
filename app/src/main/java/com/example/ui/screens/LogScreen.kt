@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.CustomOptionType
 import com.example.domain.model.DailyEntry
+import com.example.ui.components.BloomBrandHeader
 import com.example.ui.components.DailyLogEditor
 import com.example.ui.viewmodel.BloomUiState
 import com.example.util.CycleDate
@@ -41,7 +42,8 @@ fun LogScreen(
   uiState: BloomUiState,
   onSelectDate: (CycleDate) -> Unit,
   onSaveEntry: (DailyEntry) -> Unit,
-  onAddCustomOption: (CustomOptionType, String) -> Unit
+  onAddCustomOption: (CustomOptionType, String) -> Unit,
+  onBack: (() -> Unit)? = null
 ) {
   val date = uiState.selectedDate
   val today = uiState.currentDate
@@ -69,6 +71,13 @@ fun LogScreen(
         .padding(horizontal = 16.dp, vertical = 14.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+      if (onBack != null) {
+        BloomBrandHeader(
+          onBackClick = onBack,
+          showSubtitle = true,
+          showSubtitleRules = true
+        )
+      }
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,

@@ -14,19 +14,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -50,23 +43,38 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.example.data.ImportMode
+import com.example.ui.components.BloomBottomNavigationBar
+import com.example.ui.components.BloomBrandHeader
+import com.example.ui.components.BloomNavigationRail
+import com.example.ui.components.BloomSectionHeading
+import com.example.ui.components.BloomSurfaceCard
+import com.example.ui.components.BloomSurfaceTier
 import com.example.ui.components.PinLockOverlay
 import com.example.ui.navigation.BottomNavDestination
 import com.example.ui.navigation.CalendarRoute
+import com.example.ui.navigation.CycleDetailsRoute
+import com.example.ui.navigation.DailyLogRoute
+import com.example.ui.navigation.HistoryRoute
+import com.example.ui.navigation.HomeRoute
 import com.example.ui.navigation.InsightsRoute
-import com.example.ui.navigation.LogRoute
-import com.example.ui.navigation.TodayRoute
-import com.example.ui.navigation.YouRoute
+import com.example.ui.navigation.ProfileRoute
+import com.example.ui.navigation.RemindersRoute
+import com.example.ui.navigation.SettingsRoute
 import com.example.ui.screens.CalendarScreen
+import com.example.ui.screens.CycleDetailsShellScreen
+import com.example.ui.screens.CycleHistoryShellScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.LogScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.TodayDashboardScreen
 import com.example.ui.screens.YouSettingsScreen
 import com.example.ui.theme.BloomCycleTheme
+import com.example.ui.theme.BloomTheme
 import com.example.ui.viewmodel.BloomUiState
 import com.example.ui.viewmodel.MainViewModel
+import com.example.util.CycleDate
 import com.example.util.DeviceAuthPlan
 import com.example.util.DeviceAuthRecoveryHelper
 
@@ -304,11 +312,11 @@ private fun MainAuthenticatedShell(
 
   fun navigateTab(dest: BottomNavDestination) {
     val routeObj: Any = when (dest) {
-      BottomNavDestination.TODAY -> TodayRoute
+      BottomNavDestination.HOME -> HomeRoute
       BottomNavDestination.CALENDAR -> CalendarRoute
-      BottomNavDestination.LOG -> LogRoute
       BottomNavDestination.INSIGHTS -> InsightsRoute
-      BottomNavDestination.YOU -> YouRoute
+      BottomNavDestination.HISTORY -> HistoryRoute
+      BottomNavDestination.SETTINGS -> SettingsRoute
     }
     navController.navigate(routeObj) {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -317,42 +325,48 @@ private fun MainAuthenticatedShell(
     }
   }
 
-  fun isSelected(dest: BottomNavDestination): Boolean = when (dest) {
-    BottomNavDestination.TODAY -> currentDest?.hasRoute<TodayRoute>() == true
-    BottomNavDestination.CALENDAR -> currentDest?.hasRoute<CalendarRoute>() == true
-    BottomNavDestination.LOG -> currentDest?.hasRoute<LogRoute>() == true
-    BottomNavDestination.INSIGHTS -> currentDest?.hasRoute<InsightsRoute>() == true
-    BottomNavDestination.YOU -> currentDest?.hasRoute<YouRoute>() == true
+  fun openDailyLog(date: CycleDate? = null, openMoreDetails: Boolean = false) {
+    if (date != null) {
+      viewModel.selectDate(date)
+    }
+    navController.navigate(
+      DailyLogRoute(
+        dateIso = date?.toIsoString(),
+        openMoreDetails = openMoreDetails
+      )
+    ) {
+      launchSingleTop = true
+    }
   }
+
+  fun isSelected(dest: BottomNavDestination): Boolean = when (dest) {
+    BottomNavDestination.HOME -> currentDest?.hasRoute<HomeRoute>() == true
+    BottomNavDestination.CALENDAR -> currentDest?.hasRoute<CalendarRoute>() == true
+    BottomNavDestination.INSIGHTS -> currentDest?.hasRoute<InsightsRoute>() == true
+    BottomNavDestination.HISTORY ->
+      currentDest?.hasRoute<HistoryRoute>() == true ||
+        currentDest?.hasRoute<CycleDetailsRoute>() == true
+    BottomNavDestination.SETTINGS ->
+      currentDest?.hasRoute<SettingsRoute>() == true ||
+        currentDest?.hasRoute<ProfileRoute>() == true ||
+        currentDest?.hasRoute<RemindersRoute>() == true
+  }
+
+  val isFocusedDailyLog = currentDest?.hasRoute<DailyLogRoute>() == true
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val useRail = maxWidth >= 680.dp
 
     Scaffold(
-      containerColor = MaterialTheme.colorScheme.background,
+      containerColor = BloomTheme.colors.rootBackground,
       contentWindowInsets = WindowInsets.safeDrawing,
       bottomBar = {
-        if (!useRail) {
-          NavigationBar(
-            containerColor = MaterialTheme.colorScheme.surface,
-            windowInsets = WindowInsets.navigationBars
-          ) {
-            BottomNavDestination.entries.forEach { dest ->
-              val selected = isSelected(dest)
-              NavigationBarItem(
-                selected = selected,
-                onClick = { navigateTab(dest) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                    contentDescription = dest.label
-                  )
-                },
-                label = { Text(dest.label) },
-                modifier = Modifier.testTag(dest.testTag)
-              )
-            }
-          }
+        if (!useRail && !isFocusedDailyLog) {
+          BloomBottomNavigationBar(
+            destinations = BottomNavDestination.entries,
+            isSelected = ::isSelected,
+            onSelect = ::navigateTab
+          )
         }
       }
     ) { innerPadding ->
@@ -362,41 +376,25 @@ private fun MainAuthenticatedShell(
           .padding(innerPadding)
       ) {
         if (useRail) {
-          NavigationRail(
-            containerColor = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxHeight().statusBarsPadding()
-          ) {
-            BottomNavDestination.entries.forEach { dest ->
-              val selected = isSelected(dest)
-              NavigationRailItem(
-                selected = selected,
-                onClick = { navigateTab(dest) },
-                icon = {
-                  Icon(
-                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                    contentDescription = dest.label
-                  )
-                },
-                label = { Text(dest.label) },
-                modifier = Modifier.testTag(dest.testTag)
-              )
-            }
-          }
+          BloomNavigationRail(
+            destinations = BottomNavDestination.entries,
+            isSelected = ::isSelected,
+            onSelect = ::navigateTab
+          )
         }
 
         NavHost(
           navController = navController,
-          startDestination = TodayRoute,
+          startDestination = HomeRoute,
           modifier = Modifier.weight(1f).fillMaxHeight()
         ) {
-          composable<TodayRoute> {
+          composable<HomeRoute> {
             TodayDashboardScreen(
               uiState = uiState,
               onQuickTogglePeriodToday = viewModel::quickTogglePeriodToday,
               onOpenTodayLog = {
                 viewModel.refreshCurrentDate()
-                viewModel.selectDate(uiState.currentDate)
-                navigateTab(BottomNavDestination.LOG)
+                openDailyLog(date = uiState.currentDate)
               },
               onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) },
               onOpenInsights = { navigateTab(BottomNavDestination.INSIGHTS) }
@@ -407,17 +405,8 @@ private fun MainAuthenticatedShell(
               uiState = uiState,
               onSelectDate = viewModel::selectDate,
               onEditSelectedDay = { date ->
-                viewModel.selectDate(date)
-                navigateTab(BottomNavDestination.LOG)
+                openDailyLog(date = date)
               }
-            )
-          }
-          composable<LogRoute> {
-            LogScreen(
-              uiState = uiState,
-              onSelectDate = viewModel::selectDate,
-              onSaveEntry = viewModel::saveDailyEntry,
-              onAddCustomOption = viewModel::addCustomOption
             )
           }
           composable<InsightsRoute> {
@@ -426,7 +415,39 @@ private fun MainAuthenticatedShell(
               onSelectWindow = viewModel::setAnalyticsWindow
             )
           }
-          composable<YouRoute> {
+          composable<HistoryRoute> {
+            CycleHistoryShellScreen(
+              uiState = uiState,
+              onOpenCycleDetails = { cycleIndex ->
+                navController.navigate(CycleDetailsRoute(cycleIndex = cycleIndex)) {
+                  launchSingleTop = true
+                }
+              },
+              onOpenDailyLog = {
+                viewModel.refreshCurrentDate()
+                openDailyLog(date = uiState.currentDate)
+              }
+            )
+          }
+          composable<CycleDetailsRoute> { entry ->
+            val args = entry.toRoute<CycleDetailsRoute>()
+            CycleDetailsShellScreen(
+              uiState = uiState,
+              cycleIndex = args.cycleIndex,
+              onBack = { navController.popBackStack() },
+              onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) }
+            )
+          }
+          composable<DailyLogRoute> {
+            LogScreen(
+              uiState = uiState,
+              onSelectDate = viewModel::selectDate,
+              onSaveEntry = viewModel::saveDailyEntry,
+              onAddCustomOption = viewModel::addCustomOption,
+              onBack = { navController.popBackStack() }
+            )
+          }
+          composable<SettingsRoute> {
             YouSettingsScreen(
               uiState = uiState,
               onSaveProfile = viewModel::updateProfile,
@@ -442,8 +463,46 @@ private fun MainAuthenticatedShell(
               onClearAllData = viewModel::clearAllLocalData
             )
           }
+          composable<ProfileRoute> {
+            SettingsSubrouteShell(
+              title = "My Profile",
+              subtitle = "Personal information and cycle overview",
+              onBack = { navController.popBackStack() }
+            )
+          }
+          composable<RemindersRoute> {
+            SettingsSubrouteShell(
+              title = "Reminders & Notifications",
+              subtitle = "Local cycle and wellness reminder preferences",
+              onBack = { navController.popBackStack() }
+            )
+          }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun SettingsSubrouteShell(
+  title: String,
+  subtitle: String,
+  onBack: () -> Unit
+) {
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .padding(horizontal = BloomTheme.spacing.screenMargin, vertical = BloomTheme.spacing.sm),
+    verticalArrangement = Arrangement.spacedBy(BloomTheme.spacing.gutter)
+  ) {
+    BloomBrandHeader(onBackClick = onBack, showSubtitle = true)
+    BloomSectionHeading(title = title, subtitle = subtitle)
+    BloomSurfaceCard(tier = BloomSurfaceTier.WHITE) {
+      Text(
+        text = "Full screen layout will be implemented in the dedicated UI phase while preserving all local settings.",
+        style = BloomTheme.typography.bodyMedium,
+        color = BloomTheme.colors.textMuted
+      )
     }
   }
 }
