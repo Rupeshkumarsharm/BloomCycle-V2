@@ -1,21 +1,33 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# BloomCycle R8 / ProGuard Configuration (Wave 5: Build-1)
+# Keep rules are intentionally minimal and targeted so R8 full mode can shrink,
+# optimize, and obfuscate the rest of the application and its dependencies.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve stack-trace line numbers for crash symbolication via mapping.txt
+# without exposing original source filenames.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Room: Room.databaseBuilder() reflectively instantiates <DatabaseClass>_Impl
+# by appending "_Impl" to the database class name. Keep exact names and constructor.
+-keep class com.example.data.BloomDatabase
+-keep class com.example.data.BloomDatabase_Impl {
+    public <init>();
+}
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Navigation Compose & kotlinx.serialization:
+# Type-safe @Serializable navigation route objects and CycleDate rely on generated
+# serializer() / INSTANCE / $$serializer members accessed via Navigation Compose
+# and kotlinx.serialization runtime lookup under R8 full mode.
+-keep @kotlinx.serialization.Serializable class com.example.ui.navigation.** {
+    public static final ** INSTANCE;
+    public kotlinx.serialization.KSerializer serializer();
+}
+-keep @kotlinx.serialization.Serializable class com.example.util.CycleDate {
+    *;
+}
+-keep class com.example.util.CycleDate$Companion {
+    public kotlinx.serialization.KSerializer serializer();
+}
+-keep class com.example.util.CycleDate$$serializer {
+    *;
+}
