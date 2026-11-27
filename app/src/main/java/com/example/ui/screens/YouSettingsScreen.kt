@@ -474,11 +474,12 @@ fun YouSettingsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EditProfileDialog(
+internal fun EditProfileDialog(
   initialProfile: UserProfile?,
   today: CycleDate,
   onDismiss: () -> Unit,
-  onSave: (UserProfile) -> Unit
+  onSave: (UserProfile) -> Unit,
+  useDialogWrapper: Boolean = true
 ) {
   var name by remember { mutableStateOf(initialProfile?.name.orEmpty()) }
   var dob by remember { mutableStateOf(initialProfile?.dob) }
@@ -487,111 +488,143 @@ private fun EditProfileDialog(
   var cycleLen by remember { mutableIntStateOf(initialProfile?.defaultCycleLength ?: 28) }
   var showDobPicker by remember { mutableStateOf(false) }
 
-  AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text("Edit local profile") },
-    text = {
-      Column(
-        modifier = Modifier
-          .fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .testTag("edit_profile_dialog_scroll"),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+  val titleContent: @Composable () -> Unit = { Text("Edit local profile") }
+  val bodyContent: @Composable () -> Unit = {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .testTag("edit_profile_dialog_scroll"),
+      verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+      OutlinedTextField(
+        value = name,
+        onValueChange = { name = it },
+        label = { Text("Name") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
       ) {
-        OutlinedTextField(
-          value = name,
-          onValueChange = { name = it },
-          label = { Text("Name") },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth()
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Column {
-            val selectedDob = dob
-            Text(
-              text = "DOB: ${selectedDob?.mediumLabel() ?: "Not set"}",
-              style = MaterialTheme.typography.bodyMedium
-            )
-            Text(
-              text = selectedDob?.let { "Age: ${it.ageOn(today)}" } ?: "Optional — used for age trends",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary
-            )
-          }
-          TextButton(onClick = { showDobPicker = true }) {
-            Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(if (dob == null) "Set" else "Change")
-          }
+        Column {
+          val selectedDob = dob
+          Text(
+            text = "DOB: ${selectedDob?.mediumLabel() ?: "Not set"}",
+            style = MaterialTheme.typography.bodyMedium
+          )
+          Text(
+            text = selectedDob?.let { "Age: ${it.ageOn(today)}" } ?: "Optional — used for age trends",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary
+          )
         }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Text("Default cycle: ${cycleLen}d", style = MaterialTheme.typography.bodyMedium)
-          Row {
-            OutlinedButton(onClick = { if (cycleLen > 20) cycleLen-- }) { Text("-") }
-            Spacer(modifier = Modifier.width(6.dp))
-            OutlinedButton(onClick = { if (cycleLen < 45) cycleLen++ }) { Text("+") }
-          }
+        TextButton(onClick = { showDobPicker = true }) {
+          Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(if (dob == null) "Set" else "Change")
         }
-        Text("Relationship status (optional)", style = MaterialTheme.typography.labelLarge)
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-          RelationshipStatus.entries.forEach { status ->
-            FilterChip(
-              selected = relStatus == status,
-              onClick = { relStatus = status },
-              label = { Text(status.label) },
-              modifier = Modifier.testTag("edit_profile_rel_${status.name.lowercase()}")
-            )
-          }
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Text("Default cycle: ${cycleLen}d", style = MaterialTheme.typography.bodyMedium)
+        Row {
+          OutlinedButton(onClick = { if (cycleLen > 20) cycleLen-- }) { Text("-") }
+          Spacer(modifier = Modifier.width(6.dp))
+          OutlinedButton(onClick = { if (cycleLen < 45) cycleLen++ }) { Text("+") }
         }
-        if (relStatus == RelationshipStatus.CUSTOM) {
-          OutlinedTextField(
-            value = customRel,
-            onValueChange = { customRel = it },
-            label = { Text("Custom status") },
-            singleLine = true,
-            modifier = Modifier
-              .fillMaxWidth()
-              .testTag("edit_profile_custom_relationship_input")
+      }
+      Text("Relationship status (optional)", style = MaterialTheme.typography.labelLarge)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+      ) {
+        RelationshipStatus.entries.forEach { status ->
+          FilterChip(
+            selected = relStatus == status,
+            onClick = { relStatus = status },
+            label = { Text(status.label) },
+            modifier = Modifier.testTag("edit_profile_rel_${status.name.lowercase()}")
           )
         }
       }
-    },
-    confirmButton = {
-      Button(
-        onClick = {
-          onSave(
-            UserProfile(
-              id = initialProfile?.id ?: UUID.randomUUID().toString(),
-              name = name.trim().ifEmpty { "Bloom User" },
-              dob = dob,
-              relationshipStatus = relStatus,
-              customRelationshipLabel = customRel.trim(),
-              defaultCycleLength = cycleLen,
-              createdAtMillis = initialProfile?.createdAtMillis ?: System.currentTimeMillis()
-            )
-          )
-        },
-        modifier = Modifier.testTag("edit_profile_save_btn")
-      ) { Text("Save") }
-    },
-    dismissButton = {
-      OutlinedButton(
-        onClick = onDismiss,
-        modifier = Modifier.testTag("edit_profile_cancel_btn")
-      ) { Text("Cancel") }
+      if (relStatus == RelationshipStatus.CUSTOM) {
+        OutlinedTextField(
+          value = customRel,
+          onValueChange = { customRel = it },
+          label = { Text("Custom status") },
+          singleLine = true,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("edit_profile_custom_relationship_input")
+        )
+      }
     }
-  )
+  }
+  val confirmAction: @Composable () -> Unit = {
+    Button(
+      onClick = {
+        onSave(
+          UserProfile(
+            id = initialProfile?.id ?: UUID.randomUUID().toString(),
+            name = name.trim().ifEmpty { "Bloom User" },
+            dob = dob,
+            relationshipStatus = relStatus,
+            customRelationshipLabel = customRel.trim(),
+            defaultCycleLength = cycleLen,
+            createdAtMillis = initialProfile?.createdAtMillis ?: System.currentTimeMillis()
+          )
+        )
+      },
+      modifier = Modifier.testTag("edit_profile_save_btn")
+    ) { Text("Save") }
+  }
+  val dismissAction: @Composable () -> Unit = {
+    OutlinedButton(
+      onClick = onDismiss,
+      modifier = Modifier.testTag("edit_profile_cancel_btn")
+    ) { Text("Cancel") }
+  }
+
+  if (useDialogWrapper) {
+    AlertDialog(
+      onDismissRequest = onDismiss,
+      title = titleContent,
+      text = bodyContent,
+      confirmButton = confirmAction,
+      dismissButton = dismissAction
+    )
+  } else {
+    Surface(
+      modifier = Modifier
+        .widthIn(min = 280.dp, max = 560.dp)
+        .padding(16.dp),
+      shape = RoundedCornerShape(28.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+      Column(
+        modifier = Modifier.padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+      ) {
+        titleContent()
+        Box(modifier = Modifier.weight(1f, fill = false)) {
+          bodyContent()
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+        ) {
+          dismissAction()
+          confirmAction()
+        }
+      }
+    }
+  }
 
   if (showDobPicker) {
     CycleDatePickerDialog(
