@@ -37,24 +37,37 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.util.DeviceAuthPlan
+import com.example.util.DeviceAuthUnavailableReason
 import com.example.util.PinSecurity
 
 @Composable
 fun PinLockOverlay(
   userName: String?,
   errorMessage: String?,
+  recoveryErrorMessage: String? = null,
   lockoutRemainingSeconds: Int = 0,
   isVerifyingPin: Boolean = false,
   hasPendingBackupAction: Boolean = false,
+  deviceAuthPlan: DeviceAuthPlan = DeviceAuthPlan.Unavailable(DeviceAuthUnavailableReason.NO_SECURE_SCREEN_LOCK),
+  resolveDeviceAuthPlan: () -> DeviceAuthPlan = { deviceAuthPlan },
+  isRecoverySetupOpen: Boolean = false,
   onPinSubmitted: (String) -> Unit,
-  onClearError: () -> Unit
+  onClearError: () -> Unit,
+  onStartPinRecovery: () -> Unit = {},
+  onPinRecoveryConfirmed: (String) -> Unit = {},
+  onCancelPinRecovery: () -> Unit = {}
 ) {
   var pin by remember { mutableStateOf("") }
   var showForgotPinDialog by remember { mutableStateOf(false) }
+  var activeDialogAuthPlan by remember { mutableStateOf(deviceAuthPlan) }
   val inputLocked = isVerifyingPin || lockoutRemainingSeconds > 0
+  val displayedError = recoveryErrorMessage ?: errorMessage
 
   Box(
     modifier = Modifier
@@ -126,9 +139,9 @@ fun PinLockOverlay(
         }
       }
 
-      if (errorMessage != null) {
+      if (displayedError != null) {
         Text(
-          text = errorMessage,
+          text = displayedError,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.error,
           textAlign = TextAlign.Center,
@@ -216,7 +229,10 @@ fun PinLockOverlay(
       }
 
       TextButton(
-        onClick = { showForgotPinDialog = true },
+        onClick = {
+          activeDialogAuthPlan = resolveDeviceAuthPlan()
+          showForgotPinDialog = true
+        },
         modifier = Modifier.testTag("forgot_pin_btn")
       ) {
         Text("Forgot PIN?")
@@ -225,20 +241,86 @@ fun PinLockOverlay(
   }
 
   if (showForgotPinDialog) {
-    AlertDialog(
-      onDismissRequest = { showForgotPinDialog = false },
-      title = { Text("Offline PIN Protection") },
-      text = {
-        Text(
-          "BloomCycle runs 100% offline with no cloud account or recovery backdoor. " +
-            "Your PIN cannot be recovered remotely. If you are locked out permanently, you can only reset the app from Android system settings (App Info > Clear storage), which erases local data on this device unless you previously exported an Excel (.xlsx) backup."
-        )
-      },
-      confirmButton = {
-        Button(onClick = { showForgotPinDialog = false }) {
-          Text("OK")
+    if (activeDialogAuthPlan.isAvailable) {
+      val usesBiometrics = activeDialogAuthPlan is DeviceAuthPlan.UseBiometricPrompt &&
+        (activeDialogAuthPlan as DeviceAuthPlan.UseBiometricPrompt).supportsBiometric
+      AlertDialog(
+        onDismissRequest = { showForgotPinDialog = false },
+        title = {
+          Text(
+            text = "Reset BloomCycle PIN",
+            modifier = Modifier.testTag("forgot_pin_dialog_title")
+          )
+        },
+        text = {
+          Text(
+            text = if (usesBiometrics) {
+              "BloomCycle will use your phone's biometrics or screen lock (PIN, pattern, or password) to verify you are the device owner. Once verified, you can set a new 4-digit PIN while keeping all your local data intact."
+            } else {
+              "BloomCycle will use your phone's screen lock (PIN, pattern, or password) to verify you are the device owner. Once verified, you can set a new 4-digit PIN while keeping all your local data intact."
+            },
+            modifier = Modifier.testTag("forgot_pin_dialog_message")
+          )
+        },
+        confirmButton = {
+          Button(
+            onClick = {
+              showForgotPinDialog = false
+              onStartPinRecovery()
+            },
+            modifier = Modifier.testTag("forgot_pin_continue_btn")
+          ) {
+            Text("Continue")
+          }
+        },
+        dismissButton = {
+          OutlinedButton(
+            onClick = { showForgotPinDialog = false },
+            modifier = Modifier.testTag("forgot_pin_cancel_btn")
+          ) {
+            Text("Cancel")
+          }
         }
+      )
+    } else {
+      val unavailableMessage = when ((activeDialogAuthPlan as? DeviceAuthPlan.Unavailable)?.reason) {
+        DeviceAuthUnavailableReason.NO_SECURE_SCREEN_LOCK ->
+          "Offline PIN reset uses your phone's screen lock (PIN, pattern, password, or biometrics) to verify device ownership. " +
+            "Set up a secure screen lock in Android Settings first, then return here to reset your BloomCycle PIN without losing your local data."
+        else ->
+          "Android device verification is currently unavailable on this device. Ensure a secure phone screen lock is active in Android Settings, then try again."
       }
+      AlertDialog(
+        onDismissRequest = { showForgotPinDialog = false },
+        title = {
+          Text(
+            text = "Device Lock Required",
+            modifier = Modifier.testTag("forgot_pin_dialog_title")
+          )
+        },
+        text = {
+          Text(
+            text = unavailableMessage,
+            modifier = Modifier.testTag("forgot_pin_dialog_message")
+          )
+        },
+        confirmButton = {
+          Button(
+            onClick = { showForgotPinDialog = false },
+            modifier = Modifier.testTag("forgot_pin_ok_btn")
+          ) {
+            Text("OK")
+          }
+        }
+      )
+    }
+  }
+
+  if (isRecoverySetupOpen) {
+    PinSetupDialog(
+      title = "Set New 4-Digit PIN",
+      onDismiss = onCancelPinRecovery,
+      onPinConfirmed = onPinRecoveryConfirmed
     )
   }
 }
@@ -261,7 +343,8 @@ fun PinSetupDialog(
     title = {
       Text(
         text = if (step == 1) title else "Confirm your 4-digit PIN",
-        style = MaterialTheme.typography.headlineSmall
+        style = MaterialTheme.typography.headlineSmall,
+        modifier = Modifier.testTag("pin_setup_title")
       )
     },
     text = {
@@ -274,18 +357,24 @@ fun PinSetupDialog(
           text = if (step == 1) {
             "Choose a 4-digit PIN stored securely as a salted PBKDF2 hash on your device."
           } else {
-            "Re-enter the same 4 digits to confirm."
+            "Re-enter the same 4 digits to confirm, or press backspace when empty to go back."
           },
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          textAlign = TextAlign.Center
+          textAlign = TextAlign.Center,
+          modifier = Modifier.testTag("pin_setup_subtitle")
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
           for (i in 0 until 4) {
             val filled = i < activePin.length
             Surface(
-              modifier = Modifier.size(16.dp),
+              modifier = Modifier
+                .size(16.dp)
+                .testTag("pin_setup_dot_$i")
+                .semantics {
+                  contentDescription = if (filled) "Digit ${i + 1} entered" else "Digit ${i + 1} empty"
+                },
               shape = CircleShape,
               color = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -297,7 +386,8 @@ fun PinSetupDialog(
           Text(
             text = error!!,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("pin_setup_error")
           )
         }
 
@@ -320,16 +410,29 @@ fun PinSetupDialog(
                         .clip(CircleShape)
                         .clickable {
                           error = null
-                          if (step == 1 && firstPin.isNotEmpty()) firstPin = firstPin.dropLast(1)
-                          else if (step == 2 && confirmPin.isNotEmpty()) confirmPin = confirmPin.dropLast(1)
-                        },
+                          if (step == 1) {
+                            if (firstPin.isNotEmpty()) {
+                              firstPin = firstPin.dropLast(1)
+                            }
+                          } else {
+                            if (confirmPin.isNotEmpty()) {
+                              confirmPin = confirmPin.dropLast(1)
+                            } else {
+                              // Sec-5: Backspace on empty confirmation clears inputs and returns to Step 1
+                              confirmPin = ""
+                              firstPin = ""
+                              step = 1
+                            }
+                          }
+                        }
+                        .testTag("pin_setup_backspace"),
                       shape = CircleShape,
                       color = MaterialTheme.colorScheme.surfaceContainerHigh
                     ) {
                       Box(contentAlignment = Alignment.Center) {
                         Icon(
                           Icons.AutoMirrored.Filled.Backspace,
-                          contentDescription = "Delete",
+                          contentDescription = if (step == 2 && confirmPin.isEmpty()) "Back to Step 1" else "Delete",
                           modifier = Modifier.size(18.dp)
                         )
                       }
@@ -348,7 +451,8 @@ fun PinSetupDialog(
                           } else if (step == 2 && confirmPin.length < 4) {
                             confirmPin += key
                           }
-                        },
+                        }
+                        .testTag("pin_setup_key_$key"),
                       shape = CircleShape,
                       color = MaterialTheme.colorScheme.surface,
                       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -384,7 +488,10 @@ fun PinSetupDialog(
       }
     },
     dismissButton = {
-      OutlinedButton(onClick = onDismiss) {
+      OutlinedButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("pin_setup_cancel")
+      ) {
         Text("Cancel")
       }
     }

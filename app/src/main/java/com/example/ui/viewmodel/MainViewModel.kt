@@ -26,7 +26,9 @@ import com.example.domain.model.MoodSwingLevel
 import com.example.domain.model.UserProfile
 import com.example.util.CycleDate
 import com.example.util.PinSecurity
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +88,15 @@ private sealed interface PendingSafAction {
   data class ImportPreview(val appContext: Context, val uri: Uri) : PendingSafAction
 }
 
+internal data class PinRecoveryGrant(
+  val token: String,
+  val issuedAtElapsedMs: Long,
+  val expiresAtElapsedMs: Long,
+  val consumed: Boolean = false
+) {
+  fun isActiveAt(nowElapsedMs: Long): Boolean = !consumed && nowElapsedMs <= expiresAtElapsedMs
+}
+
 data class BloomUiState(
   val isLoaded: Boolean = false,
   val onboardingCompleted: Boolean = false,
@@ -93,6 +104,8 @@ data class BloomUiState(
   val preferences: AppPreferences = AppPreferences(),
   val isPinLocked: Boolean = false,
   val pinError: String? = null,
+  val pinRecoveryError: String? = null,
+  val pinRecoveryGrantToken: String? = null,
   val pinLockoutRemainingSeconds: Int = 0,
   val isVerifyingPin: Boolean = false,
   val hasPendingBackupActionAfterUnlock: Boolean = false,
@@ -123,6 +136,10 @@ class MainViewModel(
   ) -> AnalyticsSnapshot = CycleAnalyticsEngine::buildAnalyticsSnapshot
 ) : ViewModel() {
 
+  companion object {
+    const val PIN_RECOVERY_GRANT_TTL_MS = 120_000L // 2-minute monotonic in-memory authorization window
+  }
+
   internal val dateRefreshInvocations = AtomicInteger(0)
 
   private val authMutex = Mutex()
@@ -131,6 +148,8 @@ class MainViewModel(
   private val analyticsWindowFlow = MutableStateFlow(AnalyticsWindow.ALL)
   private val pinUnlockedThisSession = MutableStateFlow(false)
   private val pinErrorFlow = MutableStateFlow<String?>(null)
+  private val pinRecoveryErrorFlow = MutableStateFlow<String?>(null)
+  private val pinRecoveryGrantTokenFlow = MutableStateFlow<String?>(null)
   private val pinLockoutSecondsFlow = MutableStateFlow(0)
   private val isVerifyingPinFlow = MutableStateFlow(false)
   private val hasPendingSafFlow = MutableStateFlow(false)
@@ -144,6 +163,17 @@ class MainViewModel(
 
   private var sessionLockoutUntilElapsedMs: Long = 0L
   private var hydratedPersistedLockout: Boolean = false
+
+  private val recoveryGeneration = AtomicLong(0L)
+
+  @Volatile
+  private var pendingRecoveryGeneration: Long = -1L
+
+  @Volatile
+  private var deviceAuthPromptInFlight: Boolean = false
+
+  @Volatile
+  private var activeRecoveryGrant: PinRecoveryGrant? = null
 
   @Volatile
   private var safPickerAwaitingResult: Boolean = false
@@ -205,6 +235,8 @@ class MainViewModel(
   private data class SecurityUiOverlay(
     val unlocked: Boolean,
     val pinError: String?,
+    val pinRecoveryError: String?,
+    val pinRecoveryGrantToken: String?,
     val lockoutRemainingSeconds: Int,
     val isVerifyingPin: Boolean,
     val hasPendingSafAction: Boolean
@@ -287,19 +319,31 @@ class MainViewModel(
     )
   }
 
+  private val recoveryOverlayFlow = combine(
+    pinRecoveryErrorFlow,
+    pinRecoveryGrantTokenFlow
+  ) { recoveryError, grantToken ->
+    recoveryError to grantToken
+  }
+
   private val securityOverlayFlow = combine(
     pinUnlockedThisSession,
     pinErrorFlow,
+    recoveryOverlayFlow,
     pinLockoutSecondsFlow,
     isVerifyingPinFlow,
     hasPendingSafFlow
-  ) { unlocked, pinError, lockoutSeconds, isVerifying, hasPendingSaf ->
+  ) { values ->
+    @Suppress("UNCHECKED_CAST")
+    val recovery = values[2] as Pair<String?, String?>
     SecurityUiOverlay(
-      unlocked = unlocked,
-      pinError = pinError,
-      lockoutRemainingSeconds = lockoutSeconds,
-      isVerifyingPin = isVerifying,
-      hasPendingSafAction = hasPendingSaf
+      unlocked = values[0] as Boolean,
+      pinError = values[1] as String?,
+      pinRecoveryError = recovery.first,
+      pinRecoveryGrantToken = recovery.second,
+      lockoutRemainingSeconds = values[3] as Int,
+      isVerifyingPin = values[4] as Boolean,
+      hasPendingSafAction = values[5] as Boolean
     )
   }
 
@@ -328,6 +372,8 @@ class MainViewModel(
       preferences = bundle.preferences,
       isPinLocked = locked,
       pinError = security.pinError,
+      pinRecoveryError = if (locked) security.pinRecoveryError else null,
+      pinRecoveryGrantToken = if (locked) security.pinRecoveryGrantToken else null,
       pinLockoutRemainingSeconds = security.lockoutRemainingSeconds,
       isVerifyingPin = security.isVerifyingPin,
       hasPendingBackupActionAfterUnlock = locked && security.hasPendingSafAction,
@@ -469,6 +515,8 @@ class MainViewModel(
               hydratedPersistedLockout = true
               pinLockoutSecondsFlow.value = 0
               pinErrorFlow.value = null
+              revokeRecoveryGrantImmediate()
+              pinRecoveryErrorFlow.value = null
               pinUnlockedThisSession.value = true
               actionToRunAfterUnlock = popPendingSafAction()
             }
@@ -532,6 +580,149 @@ class MainViewModel(
     popPendingSafAction()
   }
 
+  private fun revokeRecoveryGrantImmediate() {
+    recoveryGeneration.incrementAndGet()
+    pendingRecoveryGeneration = -1L
+    deviceAuthPromptInFlight = false
+    activeRecoveryGrant = null
+    pinRecoveryGrantTokenFlow.value = null
+  }
+
+  /**
+   * Marks that an Android system biometric/device-credential prompt is being launched.
+   * Must be called immediately before invoking BiometricPrompt or KeyguardManager's
+   * confirm-device-credential activity so expected ON_STOP lifecycle transitions do not
+   * discard the pending authentication result.
+   */
+  fun onLaunchingDeviceAuthRecovery() {
+    val gen = recoveryGeneration.incrementAndGet()
+    pendingRecoveryGeneration = gen
+    deviceAuthPromptInFlight = true
+    activeRecoveryGrant = null
+    pinRecoveryGrantTokenFlow.value = null
+    pinRecoveryErrorFlow.value = null
+  }
+
+  /**
+   * Authorizes a short-lived, one-time, in-memory PIN recovery grant strictly upon
+   * a successful Android system biometric or device-credential authentication callback.
+   */
+  fun onDeviceAuthRecoverySucceeded() {
+    if (!deviceAuthPromptInFlight) return
+    val expectedGeneration = pendingRecoveryGeneration
+    deviceAuthPromptInFlight = false
+    pendingRecoveryGeneration = -1L
+
+    viewModelScope.launch {
+      authMutex.withLock {
+        if (recoveryGeneration.get() != expectedGeneration) return@withLock
+        val prefs = repository.preferencesFlow.first()
+        if (!prefs.pinEnabled || pinUnlockedThisSession.value) {
+          activeRecoveryGrant = null
+          pinRecoveryGrantTokenFlow.value = null
+          return@withLock
+        }
+        val nowElapsed = clock.elapsedRealtimeMillis()
+        val grant = PinRecoveryGrant(
+          token = PinSecurity.generateSalt(),
+          issuedAtElapsedMs = nowElapsed,
+          expiresAtElapsedMs = nowElapsed + PIN_RECOVERY_GRANT_TTL_MS,
+          consumed = false
+        )
+        activeRecoveryGrant = grant
+        pinRecoveryGrantTokenFlow.value = grant.token
+        pinRecoveryErrorFlow.value = null
+      }
+    }
+  }
+
+  /**
+   * Handles system authentication errors/failures without incrementing BloomCycle's
+   * incorrect-PIN counter or altering PIN lockout state.
+   */
+  fun onDeviceAuthRecoveryFailed(message: String) {
+    revokeRecoveryGrantImmediate()
+    pinRecoveryErrorFlow.value = message
+  }
+
+  /**
+   * Handles user cancellation of system authentication cleanly without error noise
+   * and without incrementing BloomCycle's incorrect-PIN counter.
+   */
+  fun onDeviceAuthRecoveryCancelled() {
+    revokeRecoveryGrantImmediate()
+    pinRecoveryErrorFlow.value = null
+  }
+
+  /**
+   * Invalidates the in-memory recovery grant when the user cancels new PIN setup.
+   */
+  fun cancelPinRecovery() {
+    revokeRecoveryGrantImmediate()
+    pinRecoveryErrorFlow.value = null
+  }
+
+  /**
+   * Dedicated PIN recovery reset path. Requires a valid, unconsumed, unexpired in-memory
+   * recovery grant issued by Android system authentication. Updates ONLY PIN-related
+   * preferences (fresh PBKDF2-HMAC-SHA256 hash + cleared lockout state), preserves all Room
+   * records and other settings, unlocks the session, and consumes the grant atomically.
+   */
+  fun completePinRecovery(newPin: String, grantToken: String) {
+    viewModelScope.launch {
+      authMutex.withLock {
+        val grant = activeRecoveryGrant
+        if (grant == null || grant.consumed) {
+          pinRecoveryGrantTokenFlow.value = null
+          pinRecoveryErrorFlow.value = "Device verification is required before resetting your PIN."
+          return@withLock
+        }
+
+        val tokenMatches = grantToken.isNotEmpty() && MessageDigest.isEqual(
+          grant.token.toByteArray(Charsets.UTF_8),
+          grantToken.toByteArray(Charsets.UTF_8)
+        )
+        if (!tokenMatches) {
+          return@withLock
+        }
+
+        val nowElapsed = clock.elapsedRealtimeMillis()
+        if (!grant.isActiveAt(nowElapsed)) {
+          revokeRecoveryGrantImmediate()
+          pinRecoveryErrorFlow.value = "Device verification expired. Please verify again to reset your PIN."
+          return@withLock
+        }
+
+        if (!PinSecurity.isValidPinFormat(newPin)) {
+          pinRecoveryErrorFlow.value = "Please enter a valid 4-digit PIN."
+          return@withLock
+        }
+
+        val prefs = repository.preferencesFlow.first()
+        if (!prefs.pinEnabled) {
+          revokeRecoveryGrantImmediate()
+          return@withLock
+        }
+
+        // Consume the one-time grant before writing so it can never be reused.
+        activeRecoveryGrant = grant.copy(consumed = true)
+        revokeRecoveryGrantImmediate()
+
+        repository.resetPinAfterRecovery(newPin)
+
+        lockoutTickerJob?.cancel()
+        sessionLockoutUntilElapsedMs = 0L
+        hydratedPersistedLockout = true
+        pinLockoutSecondsFlow.value = 0
+        pinErrorFlow.value = null
+        pinRecoveryErrorFlow.value = null
+        popPendingSafAction()
+        pinUnlockedThisSession.value = true
+        showSavedStatus("PIN reset locally")
+      }
+    }
+  }
+
   fun lockAppNow(fromLifecycleStop: Boolean = false) {
     pinUnlockedThisSession.value = false
     pendingImportFlow.value = null
@@ -540,12 +731,18 @@ class MainViewModel(
       safPickerAwaitingResult = false
       popPendingSafAction()
     }
+    // Preserve in-flight device-credential prompt across expected ON_STOP lifecycle transitions,
+    // but always invalidate any already-issued recovery grant on genuine app backgrounding or lock.
+    if (!fromLifecycleStop || !deviceAuthPromptInFlight) {
+      revokeRecoveryGrantImmediate()
+    }
     if (pinLockoutSecondsFlow.value <= 0) {
       pinErrorFlow.value = null
     }
   }
 
   fun clearPinError() {
+    pinRecoveryErrorFlow.value = null
     if (pinLockoutSecondsFlow.value <= 0) {
       pinErrorFlow.value = null
     }
@@ -837,6 +1034,8 @@ class MainViewModel(
         repository.clearAllLocalData()
         popPendingSafAction()
         safPickerAwaitingResult = false
+        revokeRecoveryGrantImmediate()
+        pinRecoveryErrorFlow.value = null
         pendingImportFlow.value = null
         sessionLockoutUntilElapsedMs = 0L
         hydratedPersistedLockout = false

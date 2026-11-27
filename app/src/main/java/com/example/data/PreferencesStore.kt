@@ -101,6 +101,24 @@ class PreferencesStore(private val context: Context) {
     }
   }
 
+  /**
+   * Dedicated offline recovery PIN reset. Modifies ONLY PIN-related DataStore keys,
+   * preserving onboarding state, user settings, and all Room database records intact.
+   */
+  suspend fun resetPinAfterRecovery(newPin: String) {
+    require(PinSecurity.isValidPinFormat(newPin)) { "Invalid 4-digit PIN format." }
+    val encodedHash = withContext(Dispatchers.Default) { PinSecurity.hashPin(newPin) }
+    context.dataStore.edit { prefs ->
+      prefs[Keys.PIN_ENABLED] = true
+      prefs[Keys.PIN_SALT] = ""
+      prefs[Keys.PIN_HASH] = encodedHash
+      prefs[Keys.PIN_FAILED_ATTEMPTS] = 0
+      prefs[Keys.PIN_LOCKOUT_UNTIL_EPOCH_MS] = 0L
+      prefs[Keys.PIN_LOCKOUT_SET_EPOCH_MS] = 0L
+      prefs[Keys.PIN_LOCKOUT_DURATION_MS] = 0L
+    }
+  }
+
   suspend fun upgradeLegacyPinHashAndClearFailures(newV2Hash: String) {
     context.dataStore.edit { prefs ->
       if (prefs[Keys.PIN_ENABLED] == true) {

@@ -172,6 +172,10 @@ class BloomRepository(
     preferencesStore.setPin(pin)
   }
 
+  suspend fun resetPinAfterRecovery(newPin: String) {
+    preferencesStore.resetPinAfterRecovery(newPin)
+  }
+
   suspend fun upgradeLegacyPinHashAndClearFailures(newV2Hash: String) {
     preferencesStore.upgradeLegacyPinHashAndClearFailures(newV2Hash)
   }

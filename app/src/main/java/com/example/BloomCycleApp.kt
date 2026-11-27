@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -66,6 +67,8 @@ import com.example.ui.screens.YouSettingsScreen
 import com.example.ui.theme.BloomCycleTheme
 import com.example.ui.viewmodel.BloomUiState
 import com.example.ui.viewmodel.MainViewModel
+import com.example.util.DeviceAuthPlan
+import com.example.util.DeviceAuthRecoveryHelper
 
 private const val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -120,6 +123,16 @@ fun BloomCycleApp(viewModel: MainViewModel) {
     }
   }
 
+  val confirmDeviceCredentialLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.StartActivityForResult()
+  ) { result ->
+    if (result.resultCode == Activity.RESULT_OK) {
+      viewModel.onDeviceAuthRecoverySucceeded()
+    } else {
+      viewModel.onDeviceAuthRecoveryCancelled()
+    }
+  }
+
   BloomCycleTheme(darkThemePreference = uiState.preferences.darkThemePreference) {
     if (!uiState.isLoaded) {
       Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -129,14 +142,62 @@ fun BloomCycleApp(viewModel: MainViewModel) {
     }
 
     if (uiState.isPinLocked && uiState.onboardingCompleted) {
+      val grantToken = uiState.pinRecoveryGrantToken
+
       PinLockOverlay(
         userName = uiState.profile?.name,
         errorMessage = uiState.pinError,
+        recoveryErrorMessage = uiState.pinRecoveryError,
         lockoutRemainingSeconds = uiState.pinLockoutRemainingSeconds,
         isVerifyingPin = uiState.isVerifyingPin,
         hasPendingBackupAction = uiState.hasPendingBackupActionAfterUnlock,
+        resolveDeviceAuthPlan = { DeviceAuthRecoveryHelper.inspectAvailability(context) },
+        isRecoverySetupOpen = grantToken != null,
         onPinSubmitted = viewModel::unlockWithPin,
-        onClearError = viewModel::clearPinError
+        onClearError = viewModel::clearPinError,
+        onStartPinRecovery = {
+          val livePlan = DeviceAuthRecoveryHelper.inspectAvailability(context)
+          when (livePlan) {
+            is DeviceAuthPlan.UseBiometricPrompt -> {
+              val fragmentActivity = context.findActivity() as? FragmentActivity
+              if (fragmentActivity == null) {
+                viewModel.onDeviceAuthRecoveryFailed("Unable to start device verification from this screen.")
+              } else {
+                viewModel.onLaunchingDeviceAuthRecovery()
+                DeviceAuthRecoveryHelper.authenticateWithBiometricPrompt(
+                  activity = fragmentActivity,
+                  plan = livePlan,
+                  onSucceeded = viewModel::onDeviceAuthRecoverySucceeded,
+                  onCancelled = viewModel::onDeviceAuthRecoveryCancelled,
+                  onError = viewModel::onDeviceAuthRecoveryFailed
+                )
+              }
+            }
+            DeviceAuthPlan.UseConfirmDeviceCredentialIntent -> {
+              val intent = DeviceAuthRecoveryHelper.createConfirmDeviceCredentialIntent(context)
+              if (intent == null) {
+                viewModel.onDeviceAuthRecoveryFailed(
+                  "Set up a phone PIN, pattern, or password in Android Settings to use offline PIN recovery."
+                )
+              } else {
+                viewModel.onLaunchingDeviceAuthRecovery()
+                confirmDeviceCredentialLauncher.launch(intent)
+              }
+            }
+            is DeviceAuthPlan.Unavailable -> {
+              viewModel.onDeviceAuthRecoveryFailed(
+                "Offline PIN recovery requires a secure phone screen lock in Android Settings."
+              )
+            }
+          }
+        },
+        onPinRecoveryConfirmed = { newPin ->
+          val activeToken = uiState.pinRecoveryGrantToken
+          if (activeToken != null) {
+            viewModel.completePinRecovery(newPin, activeToken)
+          }
+        },
+        onCancelPinRecovery = viewModel::cancelPinRecovery
       )
       return@BloomCycleTheme
     }

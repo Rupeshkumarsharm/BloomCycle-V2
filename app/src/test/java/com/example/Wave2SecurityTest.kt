@@ -398,9 +398,15 @@ class Wave2SecurityTest {
     assertFalse("READ_EXTERNAL_STORAGE must NOT be requested", "android.permission.READ_EXTERNAL_STORAGE" in permissions)
     assertFalse("WRITE_EXTERNAL_STORAGE must NOT be requested", "android.permission.WRITE_EXTERNAL_STORAGE" in permissions)
     assertFalse("READ_MEDIA_IMAGES must NOT be requested", "android.permission.READ_MEDIA_IMAGES" in permissions)
+    val allowedInstallTimePermissions = setOf(
+      "android.permission.USE_BIOMETRIC",
+      "android.permission.USE_FINGERPRINT"
+    )
     assertTrue(
       "Unexpected dangerous/network permissions found: $permissions",
-      permissions.all { it.endsWith(".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION") }
+      permissions.all {
+        it in allowedInstallTimePermissions || it.endsWith(".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+      }
     )
 
     val exportedActivities = pkgInfo.activities.orEmpty().filter { it.exported }.map { it.name }.toSet()
