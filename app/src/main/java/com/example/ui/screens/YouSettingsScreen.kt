@@ -150,8 +150,14 @@ fun YouSettingsScreen(
                 style = MaterialTheme.typography.headlineSmall
               )
               if (profile != null) {
+                val dob = profile.dob
+                val age = profile.ageOn()
                 Text(
-                  text = "Age ${profile.ageOn()} • Born ${profile.dob.mediumLabel()}",
+                  text = if (dob != null && age != null) {
+                    "Age $age • Born ${dob.mediumLabel()}"
+                  } else {
+                    "Date of birth not set"
+                  },
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.primary
                 )
@@ -472,7 +478,7 @@ private fun EditProfileDialog(
 ) {
   val today = CycleDate.today()
   var name by remember { mutableStateOf(initialProfile?.name.orEmpty()) }
-  var dob by remember { mutableStateOf(initialProfile?.dob ?: CycleDate(1998, 1, 1)) }
+  var dob by remember { mutableStateOf(initialProfile?.dob) }
   var relStatus by remember { mutableStateOf(initialProfile?.relationshipStatus ?: RelationshipStatus.PREFER_NOT_TO_SAY) }
   var customRel by remember { mutableStateOf(initialProfile?.customRelationshipLabel.orEmpty()) }
   var cycleLen by remember { mutableIntStateOf(initialProfile?.defaultCycleLength ?: 28) }
@@ -496,13 +502,21 @@ private fun EditProfileDialog(
           verticalAlignment = Alignment.CenterVertically
         ) {
           Column {
-            Text("DOB: ${dob.mediumLabel()}", style = MaterialTheme.typography.bodyMedium)
-            Text("Age: ${dob.ageOn(today)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            val selectedDob = dob
+            Text(
+              text = "DOB: ${selectedDob?.mediumLabel() ?: "Not set"}",
+              style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+              text = selectedDob?.let { "Age: ${it.ageOn(today)}" } ?: "Optional — used for age trends",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary
+            )
           }
           TextButton(onClick = { showDobPicker = true }) {
             Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Change")
+            Text(if (dob == null) "Set" else "Change")
           }
         }
         Row(
@@ -566,7 +580,7 @@ private fun EditProfileDialog(
   if (showDobPicker) {
     CycleDatePickerDialog(
       title = "Date of Birth",
-      initialDate = dob,
+      initialDate = dob ?: CycleDate(1998, 1, 1),
       minYear = 1945,
       maxYear = today.year - 10,
       maxDate = today.minusDays(365 * 10),

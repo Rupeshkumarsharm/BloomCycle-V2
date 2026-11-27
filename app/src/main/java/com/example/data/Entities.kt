@@ -19,7 +19,7 @@ import com.example.util.CycleDate
 data class UserProfileEntity(
   @PrimaryKey val id: String,
   val name: String,
-  val dob: CycleDate,
+  val dob: CycleDate?,
   val relationshipStatus: RelationshipStatus,
   val customRelationshipLabel: String,
   val defaultCycleLength: Int,
@@ -164,7 +164,7 @@ data class CycleEntity(
   val symptomCounts: Map<String, Int>,
   val moodCounts: Map<String, Int>,
   val dominantMood: String?,
-  val userAgeAtStart: Int,
+  val userAgeAtStart: Int?,
   val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
   fun toDomain(): DerivedCycle = DerivedCycle(

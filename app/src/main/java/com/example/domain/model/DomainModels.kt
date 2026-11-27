@@ -28,14 +28,30 @@ enum class MoodSwingLevel(val label: String, val severity: Int) {
 }
 
 enum class ActivityLevel(val label: String, val score: Int) {
-  NONE("None", 0),
+  NONE("Not logged", 0),
+  REST("Rest / None", 0),
   LIGHT("Light", 1),
   MODERATE("Moderate", 2),
   HIGH("High", 3);
 
   companion object {
-    fun fromNameOrNull(name: String?): ActivityLevel? =
-      entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) || it.label.equals(name?.trim(), ignoreCase = true) }
+    fun fromNameOrNull(name: String?): ActivityLevel? {
+      val trimmed = name?.trim().orEmpty()
+      if (trimmed.isEmpty()) return null
+      if (trimmed.equals("Rest", ignoreCase = true) ||
+        trimmed.equals("Rest / None", ignoreCase = true) ||
+        trimmed.equals("Rest day", ignoreCase = true) ||
+        trimmed.equals("Inactive", ignoreCase = true)
+      ) {
+        return REST
+      }
+      if (trimmed.equals("Not logged", ignoreCase = true)) {
+        return NONE
+      }
+      return entries.firstOrNull {
+        it.name.equals(trimmed, ignoreCase = true) || it.label.equals(trimmed, ignoreCase = true)
+      }
+    }
   }
 }
 
@@ -117,18 +133,59 @@ object DefaultCatalog {
 
   val negativeMoods = setOf("Sad", "Irritated", "Angry", "Anxious", "Emotional", "Tired", "Low")
   val positiveMoods = setOf("Happy", "Calm", "Energetic", "Excited")
+
+  private val negativeMoodLower = negativeMoods.map { it.lowercase(java.util.Locale.US) }.toSet()
+  private val positiveMoodLower = (positiveMoods + "Neutral").map { it.lowercase(java.util.Locale.US) }.toSet()
+  private val nonLetterRegex = Regex("[^a-z]+")
+  private val negativeExactTokens = setOf(
+    "low", "down", "blue", "numb", "edgy", "flat", "cry", "crying", "tears", "weepy", "dread",
+    "bleak", "snappy", "cranky", "moody", "tense", "panic", "upset", "heavy", "foggy", "empty"
+  )
+  private val negativeTokenPrefixes = listOf(
+    "sad", "irritat", "angr", "anger", "anxi", "stress", "overwhelm", "depress", "drain",
+    "exhaust", "fatigu", "tired", "grump", "frustrat", "tearful", "lonely", "hopeless",
+    "nervous", "burnout", "burned", "gloom", "agitat", "worri", "melanchol", "resent",
+    "guilt", "shame", "restless", "miserable", "unwell", "overstimulat", "heartbroken",
+    "defeated", "sluggish", "emotion", "furious", "irritable", "stressed", "panick"
+  )
+
+  /**
+   * Evaluates whether a mood label (built-in or user-created custom mood) represents a negative
+   * or low-mood state for Stress vs. Mood pattern analysis.
+   */
+  fun isNegativeMood(mood: String): Boolean {
+    val clean = mood.trim().lowercase(java.util.Locale.US)
+    if (clean.isEmpty()) return false
+    if (clean in negativeMoodLower) return true
+    if (clean in positiveMoodLower) return false
+
+    val tokens = clean.split(nonLetterRegex).filter { it.isNotEmpty() }
+    for (i in tokens.indices) {
+      val token = tokens[i]
+      val negated = i > 0 && (tokens[i - 1] == "not" || tokens[i - 1] == "no" || tokens[i - 1] == "non")
+      if (negated) continue
+      if (token in negativeExactTokens || negativeTokenPrefixes.any { token.startsWith(it) }) {
+        return true
+      }
+    }
+    return false
+  }
 }
 
 data class UserProfile(
   val id: String,
   val name: String,
-  val dob: CycleDate,
+  val dob: CycleDate?,
   val relationshipStatus: RelationshipStatus = RelationshipStatus.PREFER_NOT_TO_SAY,
   val customRelationshipLabel: String = "",
   val defaultCycleLength: Int = 28,
   val createdAtMillis: Long = System.currentTimeMillis()
 ) {
-  fun ageOn(date: CycleDate = CycleDate.today()): Int = dob.ageOn(date)
+  fun ageOn(date: CycleDate = CycleDate.today()): Int? {
+    val birthDate = dob ?: return null
+    if (birthDate > date || birthDate.year < 1900) return null
+    return birthDate.ageOn(date)
+  }
 
   fun relationshipDisplay(): String =
     if (relationshipStatus == RelationshipStatus.CUSTOM && customRelationshipLabel.isNotBlank()) {
@@ -196,7 +253,7 @@ data class DerivedCycle(
   val maxCrampScore: Int,
   val totalSymptomLogs: Int,
   val dominantMood: String?,
-  val userAgeAtStart: Int,
+  val userAgeAtStart: Int?,
   val associatedSymptoms: List<String> = emptyList(),
   val symptomCounts: Map<String, Int> = emptyMap(),
   val moodCounts: Map<String, Int> = emptyMap()
@@ -211,7 +268,10 @@ data class CyclePrediction(
   val fertileWindowStart: CycleDate?,
   val fertileWindowEnd: CycleDate?,
   val confidenceNote: String,
-  val daysUntilNextPeriod: Int
+  val daysUntilNextPeriod: Int,
+  val estimatedCycleLength: Int = 28,
+  val isOverdue: Boolean = false,
+  val daysOverdue: Int = 0
 )
 
 data class SymptomFrequencyStat(
@@ -270,6 +330,9 @@ data class AnalyticsSnapshot(
   val currentPhase: CyclePhase,
   val completedCyclesCount: Int,
   val totalCyclesCount: Int,
+  val selectedWindow: AnalyticsWindow = AnalyticsWindow.ALL,
+  val windowedCyclesCount: Int = totalCyclesCount,
+  val windowedCompletedCyclesCount: Int = completedCyclesCount,
   val averageCycleLength: Float?,
   val medianCycleLength: Float?,
   val shortestCycleLength: Int?,
@@ -301,6 +364,9 @@ data class AnalyticsSnapshot(
       currentPhase = CyclePhase.UNKNOWN,
       completedCyclesCount = 0,
       totalCyclesCount = 0,
+      selectedWindow = AnalyticsWindow.ALL,
+      windowedCyclesCount = 0,
+      windowedCompletedCyclesCount = 0,
       averageCycleLength = null,
       medianCycleLength = null,
       shortestCycleLength = null,

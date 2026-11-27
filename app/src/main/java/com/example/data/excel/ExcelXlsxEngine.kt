@@ -33,7 +33,8 @@ data class ParsedWorkbookPreview(
   val entries: List<DailyEntry>,
   val discoveredCustomOptions: List<CustomOption>,
   val earliestDate: CycleDate?,
-  val latestDate: CycleDate?
+  val latestDate: CycleDate?,
+  val warnings: List<String> = emptyList()
 )
 
 /**
@@ -91,8 +92,8 @@ object ExcelXlsxEngine {
       if (profile != null) {
         add(listOf("ProfileId", profile.id))
         add(listOf("Name", profile.name))
-        add(listOf("DateOfBirth", profile.dob.toIsoString()))
-        add(listOf("CalculatedAge", profile.ageOn().toString()))
+        add(listOf("DateOfBirth", profile.dob?.toIsoString().orEmpty()))
+        add(listOf("CalculatedAge", profile.ageOn()?.toString().orEmpty()))
         add(listOf("RelationshipStatus", profile.relationshipStatus.name))
         add(listOf("CustomRelationshipLabel", profile.customRelationshipLabel))
         add(listOf("DefaultCycleLength", profile.defaultCycleLength.toString()))
@@ -126,7 +127,7 @@ object ExcelXlsxEngine {
             e.energyLevel?.toString() ?: "",
             e.stressLevel?.toString() ?: "",
             e.stressTriggers,
-            e.activityLevel.name,
+            if (e.activityLevel == ActivityLevel.NONE) "" else e.activityLevel.name,
             e.exerciseMinutes?.toString() ?: "",
             e.waterCups?.toString() ?: "",
             e.caffeineCups?.toString() ?: "",
@@ -170,7 +171,7 @@ object ExcelXlsxEngine {
             c.maxCrampScore.toString(),
             c.totalSymptomLogs.toString(),
             c.dominantMood ?: "",
-            c.userAgeAtStart.toString()
+            c.userAgeAtStart?.toString().orEmpty()
           )
         )
       }
@@ -188,7 +189,12 @@ object ExcelXlsxEngine {
         add(listOf("Metric", "Average Period Duration", "${String.format(java.util.Locale.US, "%.1f", it)} days"))
       }
       snapshot.prediction?.let {
-        add(listOf("Prediction (Estimated)", "Estimated Next Period", "${it.nextPeriodWindowStart.toIsoString()} to ${it.nextPeriodWindowEnd.toIsoString()}"))
+        val summary = if (it.isOverdue) {
+          "Estimated date passed ${it.daysOverdue} day(s) ago (est. ${it.nextPeriodStart.toIsoString()}; window ${it.nextPeriodWindowStart.toIsoString()} to ${it.nextPeriodWindowEnd.toIsoString()})"
+        } else {
+          "${it.nextPeriodWindowStart.toIsoString()} to ${it.nextPeriodWindowEnd.toIsoString()}"
+        }
+        add(listOf("Prediction (Estimated)", "Estimated Next Period", summary))
       }
       snapshot.personalInsights.forEach { card ->
         add(listOf(card.category, card.title, card.statement))
@@ -294,8 +300,9 @@ object ExcelXlsxEngine {
     val dailyRows = parseWorksheetRows(dailyBytes, sharedStrings)
     val parsedEntries = parseDailyEntryRows(dailyRows)
 
+    val warnings = mutableListOf<String>()
     val parsedProfile = profileSheetPath?.let { path ->
-      files[path]?.let { bytes -> parseProfileRows(parseWorksheetRows(bytes, sharedStrings)) }
+      files[path]?.let { bytes -> parseProfileRows(parseWorksheetRows(bytes, sharedStrings), warnings) }
     }
 
     val discoveredOptions = mutableListOf<CustomOption>()
@@ -320,7 +327,8 @@ object ExcelXlsxEngine {
       entries = parsedEntries,
       discoveredCustomOptions = discoveredOptions,
       earliestDate = parsedEntries.minOfOrNull { it.date },
-      latestDate = parsedEntries.maxOfOrNull { it.date }
+      latestDate = parsedEntries.maxOfOrNull { it.date },
+      warnings = warnings.toList()
     )
   }
 
@@ -432,7 +440,10 @@ object ExcelXlsxEngine {
     }
   }
 
-  private fun parseProfileRows(rows: List<List<String>>): UserProfile? {
+  private fun parseProfileRows(
+    rows: List<List<String>>,
+    warnings: MutableList<String>
+  ): UserProfile? {
     if (rows.size <= 1) return null
     val kv = mutableMapOf<String, String>()
     rows.drop(1).forEach { row ->
@@ -441,7 +452,20 @@ object ExcelXlsxEngine {
       if (k.isNotEmpty()) kv[k] = v
     }
     val name = kv["Name"]?.takeIf { it.isNotBlank() } ?: return null
-    val dob = CycleDate.parseOrNull(kv["DateOfBirth"]) ?: CycleDate(1998, 1, 1)
+    val rawDob = kv["DateOfBirth"]?.trim().orEmpty()
+    val dob = if (rawDob.isEmpty()) {
+      null
+    } else {
+      val parsed = CycleDate.parseOrNull(rawDob)
+      if (parsed == null || parsed > CycleDate.today() || parsed.year < 1900) {
+        warnings.add(
+          "Profile DateOfBirth '$rawDob' is invalid and was left unset (age-based trends require a valid date of birth)."
+        )
+        null
+      } else {
+        parsed
+      }
+    }
     return UserProfile(
       id = kv["ProfileId"]?.takeIf { it.isNotBlank() } ?: "local_user",
       name = name,

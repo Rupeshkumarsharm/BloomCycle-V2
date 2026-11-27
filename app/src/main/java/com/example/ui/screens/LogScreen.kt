@@ -48,7 +48,12 @@ fun LogScreen(
   val existing = uiState.entriesByDate[date]
 
   val cycleForDay = uiState.analytics.cycles.lastOrNull { it.startDate <= date }
-  val periodDay = if (existing?.isPeriod == true && cycleForDay != null) {
+  val periodDay = if (
+    existing?.isPeriod == true &&
+    cycleForDay != null &&
+    date >= cycleForDay.startDate &&
+    date <= cycleForDay.endDate
+  ) {
     (cycleForDay.startDate.daysUntil(date) + 1).coerceAtLeast(1)
   } else null
 
@@ -83,7 +88,7 @@ fun LogScreen(
           )
           if (cycleForDay != null) {
             val cycleDay = cycleForDay.startDate.daysUntil(date) + 1
-            if (cycleDay in 1..90) {
+            if (cycleDay >= 1) {
               Text(
                 text = "Cycle Day $cycleDay",
                 style = MaterialTheme.typography.labelMedium,

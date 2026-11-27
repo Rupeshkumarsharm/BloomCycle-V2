@@ -583,11 +583,24 @@ fun DailyLogEditor(
           Text("Activity & Lifestyle", style = MaterialTheme.typography.titleMedium)
           Spacer(modifier = Modifier.height(8.dp))
           FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActivityLevel.entries.forEach { level ->
+            listOf(
+              ActivityLevel.REST,
+              ActivityLevel.LIGHT,
+              ActivityLevel.MODERATE,
+              ActivityLevel.HIGH
+            ).forEach { level ->
+              val isSelected = draft.activityLevel == level
               FilterChip(
-                selected = draft.activityLevel == level,
-                onClick = { commit(draft.copy(activityLevel = level)) },
-                label = { Text(level.label) }
+                selected = isSelected,
+                onClick = {
+                  commit(
+                    draft.copy(
+                      activityLevel = if (isSelected) ActivityLevel.NONE else level
+                    )
+                  )
+                },
+                label = { Text(level.label) },
+                modifier = Modifier.testTag("activity_${level.name.lowercase()}")
               )
             }
           }

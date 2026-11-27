@@ -247,7 +247,7 @@ private fun CalendarMonthCard(
             val cycleForDay = cycles.lastOrNull { it.startDate <= date }
             val cycleDay = cycleForDay?.let {
               val d = it.startDate.daysUntil(date) + 1
-              if (d in 1..60) d else null
+              if (d >= 1) d else null
             }
 
             val periodBg = when (entry?.flowLevel) {
@@ -413,7 +413,7 @@ private fun SelectedDayInspectorCard(
   val cycle = uiState.analytics.cycles.lastOrNull { it.startDate <= date }
   val cycleDay = cycle?.let {
     val diff = it.startDate.daysUntil(date) + 1
-    if (diff in 1..90) diff else null
+    if (diff >= 1) diff else null
   }
   val isPredicted = entry?.isPeriod != true && prediction != null &&
     date >= prediction.nextPeriodWindowStart && date <= prediction.nextPeriodWindowEnd
@@ -457,7 +457,7 @@ private fun SelectedDayInspectorCard(
             color = MaterialTheme.colorScheme.primaryContainer
           ) {
             Text(
-              text = "Estimated period window",
+              text = if (prediction?.isOverdue == true) "Past estimated period window" else "Estimated period window",
               modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onPrimaryContainer

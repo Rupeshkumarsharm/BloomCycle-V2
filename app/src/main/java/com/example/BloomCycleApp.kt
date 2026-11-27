@@ -189,6 +189,15 @@ fun BloomCycleApp(viewModel: MainViewModel) {
                 color = MaterialTheme.colorScheme.primary
               )
             }
+            if (preview.warnings.isNotEmpty()) {
+              preview.warnings.forEach { warning ->
+                Text(
+                  text = "Note: $warning",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.error
+                )
+              }
+            }
             Text(
               text = "Choose Merge to keep existing entries and update matching dates, or Replace to restore strictly from this file.",
               style = MaterialTheme.typography.bodySmall,

@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     CycleEntity::class,
     CustomOptionEntity::class
   ],
-  version = 3,
+  version = 4,
   exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -63,6 +63,83 @@ abstract class BloomDatabase : RoomDatabase() {
       }
     }
 
+    /**
+     * Migrates v3 -> v4: makes user_profile.dob and cycles.userAgeAtStart nullable so missing
+     * or invalid dates of birth are represented cleanly without fabricated defaults, while
+     * preserving all existing profile, daily entry, cycle, and custom option records.
+     */
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `user_profile_new` (
+            `id` TEXT NOT NULL,
+            `name` TEXT NOT NULL,
+            `dob` TEXT,
+            `relationshipStatus` TEXT NOT NULL,
+            `customRelationshipLabel` TEXT NOT NULL,
+            `defaultCycleLength` INTEGER NOT NULL,
+            `createdAtMillis` INTEGER NOT NULL,
+            PRIMARY KEY(`id`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          INSERT INTO `user_profile_new` (
+            `id`, `name`, `dob`, `relationshipStatus`, `customRelationshipLabel`,
+            `defaultCycleLength`, `createdAtMillis`
+          )
+          SELECT `id`, `name`, `dob`, `relationshipStatus`, `customRelationshipLabel`,
+            `defaultCycleLength`, `createdAtMillis`
+          FROM `user_profile`
+          """.trimIndent()
+        )
+        db.execSQL("DROP TABLE `user_profile`")
+        db.execSQL("ALTER TABLE `user_profile_new` RENAME TO `user_profile`")
+
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS `cycles_new` (
+            `cycleIndex` INTEGER NOT NULL,
+            `startDate` TEXT NOT NULL,
+            `endDate` TEXT NOT NULL,
+            `periodDurationDays` INTEGER NOT NULL,
+            `cycleLengthDays` INTEGER,
+            `averageCrampScore` REAL NOT NULL,
+            `maxCrampScore` INTEGER NOT NULL,
+            `totalSymptomLogs` INTEGER NOT NULL,
+            `associatedSymptoms` TEXT NOT NULL,
+            `symptomCounts` TEXT NOT NULL,
+            `moodCounts` TEXT NOT NULL,
+            `dominantMood` TEXT,
+            `userAgeAtStart` INTEGER,
+            `updatedAtMillis` INTEGER NOT NULL,
+            PRIMARY KEY(`cycleIndex`)
+          )
+          """.trimIndent()
+        )
+        db.execSQL(
+          """
+          INSERT INTO `cycles_new` (
+            `cycleIndex`, `startDate`, `endDate`, `periodDurationDays`, `cycleLengthDays`,
+            `averageCrampScore`, `maxCrampScore`, `totalSymptomLogs`, `associatedSymptoms`,
+            `symptomCounts`, `moodCounts`, `dominantMood`, `userAgeAtStart`, `updatedAtMillis`
+          )
+          SELECT `cycleIndex`, `startDate`, `endDate`, `periodDurationDays`, `cycleLengthDays`,
+            `averageCrampScore`, `maxCrampScore`, `totalSymptomLogs`, `associatedSymptoms`,
+            `symptomCounts`, `moodCounts`, `dominantMood`, `userAgeAtStart`, `updatedAtMillis`
+          FROM `cycles`
+          """.trimIndent()
+        )
+        db.execSQL("DROP TABLE `cycles`")
+        db.execSQL("ALTER TABLE `cycles_new` RENAME TO `cycles`")
+        db.execSQL(
+          "CREATE UNIQUE INDEX IF NOT EXISTS `index_cycles_startDate` ON `cycles` (`startDate`)"
+        )
+      }
+    }
+
     fun getInstance(context: Context): BloomDatabase {
       return INSTANCE ?: synchronized(this) {
         INSTANCE ?: Room.databaseBuilder(
@@ -70,7 +147,7 @@ abstract class BloomDatabase : RoomDatabase() {
           BloomDatabase::class.java,
           "bloomcycle_local.db"
         )
-          .addMigrations(MIGRATION_2_3)
+          .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
           .build()
           .also { INSTANCE = it }
       }

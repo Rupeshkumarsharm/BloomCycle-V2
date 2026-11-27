@@ -24,6 +24,8 @@ import kotlin.math.sqrt
 
 object CycleAnalyticsEngine {
 
+  private const val MIN_NATURAL_CYCLE_GAP_DAYS = 18
+
   private data class MutablePeriodSpan(
     val startDate: CycleDate,
     var endDate: CycleDate,
@@ -31,9 +33,64 @@ object CycleAnalyticsEngine {
   )
 
   /**
+   * Returns all daily entries falling within the given cycle's boundary:
+   * - Completed cycles: [cycle.startDate, nextCycle.startDate - 1]
+   * - Active (latest) cycle: all entries with date >= cycle.startDate (no arbitrary +35d truncation)
+   */
+  private fun entriesForCycle(
+    cycleIdx: Int,
+    cycles: List<DerivedCycle>,
+    sortedEntries: List<DailyEntry>
+  ): List<DailyEntry> {
+    val cycle = cycles[cycleIdx]
+    val nextStart = cycles.getOrNull(cycleIdx + 1)?.startDate
+    return if (nextStart != null) {
+      sortedEntries.filter { it.date >= cycle.startDate && it.date < nextStart }
+    } else {
+      sortedEntries.filter { it.date >= cycle.startDate }
+    }
+  }
+
+  /**
+   * Classifies a 1-based cycle day into a CyclePhase using an estimated-ovulation offset derived
+   * from [estimatedCycleLength] (approx. 14 days prior to expected next period start, i.e.,
+   * Day `estimatedCycleLength - 13`), respecting [periodDurationDays] and keeping the
+   * follicular/luteal boundary consistent regardless of whether [showFertileWindow] is enabled.
+   */
+  fun classifyCycleDayPhase(
+    dayInCycle: Int,
+    periodDurationDays: Int,
+    estimatedCycleLength: Int,
+    isPeriodDay: Boolean = false,
+    showFertileWindow: Boolean = false
+  ): CyclePhase {
+    if (isPeriodDay) return CyclePhase.MENSTRUAL
+    if (dayInCycle < 1) return CyclePhase.UNKNOWN
+    val safePeriodDuration = periodDurationDays.coerceAtLeast(1)
+    if (dayInCycle <= safePeriodDuration) return CyclePhase.MENSTRUAL
+
+    val safeCycleLength = estimatedCycleLength.coerceIn(18, 60)
+    // Estimated ovulation is ~14 days before the next expected start (1-based Day = cycleLength - 13):
+    // e.g. 28d -> Day 15, 36d -> Day 23, 24d -> Day 11.
+    val estimatedOvulationDay = (safeCycleLength - 13).coerceAtLeast(safePeriodDuration + 1)
+    val fertileStart = (estimatedOvulationDay - 5).coerceAtLeast(safePeriodDuration + 1)
+    val fertileEnd = estimatedOvulationDay + 1
+
+    if (showFertileWindow && dayInCycle in fertileStart..fertileEnd) {
+      return CyclePhase.FERTILE_WINDOW
+    }
+    return if (dayInCycle <= estimatedOvulationDay) {
+      CyclePhase.FOLLICULAR
+    } else {
+      CyclePhase.LUTEAL
+    }
+  }
+
+  /**
    * Derives menstrual cycles chronologically from daily entries.
    * Period days separated by at most 1 unlogged/non-period day (unless explicitly overridden)
-   * are grouped into a single menstrual episode.
+   * are grouped into a single menstrual episode. Single isolated mid-cycle bleeding days without
+   * an explicit start override occurring shortly after a cycle start do not falsely split the cycle.
    */
   fun deriveCycles(
     entries: List<DailyEntry>,
@@ -43,7 +100,7 @@ object CycleAnalyticsEngine {
     val periodDays = sorted.filter { it.isPeriod }
     if (periodDays.isEmpty()) return emptyList()
 
-    val spans = mutableListOf<MutablePeriodSpan>()
+    val rawSpans = mutableListOf<MutablePeriodSpan>()
     var currentSpan: MutablePeriodSpan? = null
 
     for (entry in periodDays) {
@@ -57,19 +114,41 @@ object CycleAnalyticsEngine {
           active.endDate = entry.date
           active.periodEntries.add(entry)
         } else {
-          spans.add(active)
+          rawSpans.add(active)
           currentSpan = MutablePeriodSpan(entry.date, entry.date, mutableListOf(entry))
         }
       }
     }
-    currentSpan?.let { spans.add(it) }
+    currentSpan?.let { rawSpans.add(it) }
 
-    val dob = profile?.dob
-    return spans.mapIndexed { index, span ->
-      val nextStart = spans.getOrNull(index + 1)?.startDate
+    // Filter out isolated single-day mid-cycle bleeding that lacks an explicit override and occurs
+    // too soon after the previous accepted cycle start to represent a natural new menstrual period.
+    // Multi-day bleeding spans (>= 2 days), explicit start overrides, and normally spaced spans are preserved.
+    val acceptedSpans = mutableListOf<MutablePeriodSpan>()
+    for (candidate in rawSpans) {
+      val prev = acceptedSpans.lastOrNull()
+      if (prev == null) {
+        acceptedSpans.add(candidate)
+      } else {
+        val hasExplicitOverride = candidate.periodEntries.any { it.isPeriodStartOverride }
+        val gapFromPrevStart = prev.startDate.daysUntil(candidate.startDate)
+        val isIsolatedMidCycleBleeding = !hasExplicitOverride &&
+          candidate.periodEntries.size == 1 &&
+          gapFromPrevStart < MIN_NATURAL_CYCLE_GAP_DAYS
+        if (!isIsolatedMidCycleBleeding) {
+          acceptedSpans.add(candidate)
+        }
+      }
+    }
+
+    return acceptedSpans.mapIndexed { index, span ->
+      val nextStart = acceptedSpans.getOrNull(index + 1)?.startDate
       val cycleLen = nextStart?.let { span.startDate.daysUntil(it) }?.takeIf { it in 10..180 }
-      val windowEnd = nextStart?.minusDays(1) ?: span.endDate.plusDays(35)
-      val cycleEntries = sorted.filter { it.date >= span.startDate && it.date <= windowEnd }
+      val cycleEntries = if (nextStart != null) {
+        sorted.filter { it.date >= span.startDate && it.date < nextStart }
+      } else {
+        sorted.filter { it.date >= span.startDate }
+      }
       val crampEntries = cycleEntries.filter { it.crampScore > 0 }
       val avgCramp = if (crampEntries.isNotEmpty()) {
         crampEntries.map { it.crampScore }.average().toFloat()
@@ -98,7 +177,7 @@ object CycleAnalyticsEngine {
         maxCrampScore = maxCramp,
         totalSymptomLogs = symptomTotal,
         dominantMood = dominantMood,
-        userAgeAtStart = dob?.ageOn(span.startDate) ?: 25,
+        userAgeAtStart = profile?.ageOn(span.startDate),
         associatedSymptoms = symptomCounts.keys.sorted(),
         symptomCounts = symptomCounts,
         moodCounts = moodCounts
@@ -116,7 +195,7 @@ object CycleAnalyticsEngine {
     val sortedEntries = entries.sortedBy { it.date }
     val allCycles = deriveCycles(sortedEntries, profile)
     if (allCycles.isEmpty() && sortedEntries.isEmpty()) {
-      return AnalyticsSnapshot.Empty
+      return AnalyticsSnapshot.Empty.copy(selectedWindow = window)
     }
 
     val windowedCycles = when (val limit = window.maxCycles) {
@@ -161,10 +240,15 @@ object CycleAnalyticsEngine {
 
     val currentCycleDay = latestCycle?.let {
       val diff = it.startDate.daysUntil(today) + 1
-      if (diff in 1..120) diff else null
+      if (diff >= 1) diff else null
     }
     val todayEntry = sortedEntries.firstOrNull { it.date == today }
-    val currentPeriodDay = if (todayEntry?.isPeriod == true && latestCycle != null) {
+    val currentPeriodDay = if (
+      todayEntry?.isPeriod == true &&
+      latestCycle != null &&
+      today >= latestCycle.startDate &&
+      today <= latestCycle.endDate
+    ) {
       (latestCycle.startDate.daysUntil(today) + 1).coerceAtLeast(1)
     } else {
       null
@@ -175,10 +259,11 @@ object CycleAnalyticsEngine {
       todayEntry = todayEntry,
       latestCycle = latestCycle,
       prediction = prediction,
+      fallbackCycleLength = fallbackLen,
       showFertileWindow = showFertileWindow
     )
 
-    // Recent cramps (last 30 days or current/latest cycle)
+    // Recent cramps (last 30 days)
     val thirtyDaysAgo = today.minusDays(30)
     val recentEntries = sortedEntries.filter { it.date >= thirtyDaysAgo }
     val recentCrampScores = recentEntries.filter { it.crampScore > 0 || it.isPeriod }.map { it.crampScore }
@@ -202,25 +287,26 @@ object CycleAnalyticsEngine {
     val sleepEntries = windowedEntries.mapNotNull { it.sleepDurationHours }
     val avgSleepHours = if (sleepEntries.isNotEmpty()) sleepEntries.average().toFloat() else null
 
-    // Cramp intensity by cycle day (Day 1..Day 28)
+    // Cramp intensity by cycle day across the full span of each windowed cycle
     val crampByDay = computeCrampByCycleDay(windowedCycles, windowedEntries)
 
-    // Symptom analytics
+    // Symptom analytics using consistent cycle boundaries
     val symptomStats = computeSymptomStats(windowedCycles, windowedEntries)
 
-    // Energy by cycle phase
-    val energyByPhase = computeEnergyByPhase(allCycles, windowedEntries, fallbackLen, showFertileWindow)
+    // Energy by cycle phase using windowed cycles and cycle-length-aware phase boundaries
+    val estimatedCycleLen = prediction?.estimatedCycleLength ?: fallbackLen
+    val energyByPhase = computeEnergyByPhase(windowedCycles, windowedEntries, estimatedCycleLen, showFertileWindow)
 
     // Cross-factor correlations (non-causal)
     val crossFactors = computeCrossFactorInsights(windowedEntries)
 
-    // Age-based trends
+    // Age-based trends (excluded cleanly when DOB/age is unavailable)
     val ageTrends = computeAgeTrends(allCycles, sortedEntries)
 
     // Anomaly detection
     val anomalies = detectAnomalies(allCycles, sortedEntries, today)
 
-    // Personal Insights Engine
+    // Personal Insights Engine (consistent selected-window numerator & denominator)
     val insights = synthesizePersonalInsights(
       windowedCycles = windowedCycles,
       avgCycleLen = avgCycleLen,
@@ -230,8 +316,7 @@ object CycleAnalyticsEngine {
       moodSwingRate = moodSwingRate,
       energyByPhase = energyByPhase,
       crossFactors = crossFactors,
-      entries = windowedEntries,
-      allCycles = allCycles
+      entries = windowedEntries
     )
 
     return AnalyticsSnapshot(
@@ -240,6 +325,9 @@ object CycleAnalyticsEngine {
       currentPhase = currentPhase,
       completedCyclesCount = allCompleted.size,
       totalCyclesCount = allCycles.size,
+      selectedWindow = window,
+      windowedCyclesCount = windowedCycles.size,
+      windowedCompletedCyclesCount = completedLengths.size,
       averageCycleLength = avgCycleLen,
       medianCycleLength = medianCycleLen,
       shortestCycleLength = minCycleLen,
@@ -298,11 +386,11 @@ object CycleAnalyticsEngine {
       else -> 3
     }
 
-    var nextStart = anchor.startDate.plusDays(estimatedCycleLen)
-    // If predicted date is already well in the past, project forward by estimatedCycleLen increments
-    while (nextStart.daysUntil(today) > 14) {
-      nextStart = nextStart.plusDays(estimatedCycleLen)
-    }
+    // Preserve the original expected next period start without auto-advancing into future cycles.
+    val nextStart = anchor.startDate.plusDays(estimatedCycleLen)
+    val daysUntil = today.daysUntil(nextStart)
+    val isOverdue = today > nextStart
+    val daysOverdue = if (isOverdue) nextStart.daysUntil(today) else 0
 
     val windowStart = nextStart.minusDays(margin)
     val windowEnd = nextStart.plusDays(margin)
@@ -312,10 +400,15 @@ object CycleAnalyticsEngine {
     val fertileStart = ovulationDay?.minusDays(5)
     val fertileEnd = ovulationDay?.plusDays(1)
 
-    val confidence = when {
+    val baseConfidence = when {
       completedLengths.size >= 4 -> "Estimated from ${completedLengths.size} logged cycles (±$margin days)"
       completedLengths.size in 1..3 -> "Estimated from ${completedLengths.size} completed cycle(s) — improves with more data"
       else -> "Estimated using your ${fallbackCycleLength}-day baseline until more cycles are logged"
+    }
+    val confidence = if (isOverdue) {
+      "Estimated date passed $daysOverdue day(s) ago. Cycle timing varies naturally and estimates are not medical certainty — $baseConfidence"
+    } else {
+      baseConfidence
     }
 
     return CyclePrediction(
@@ -327,7 +420,10 @@ object CycleAnalyticsEngine {
       fertileWindowStart = fertileStart,
       fertileWindowEnd = fertileEnd,
       confidenceNote = confidence,
-      daysUntilNextPeriod = today.daysUntil(nextStart)
+      daysUntilNextPeriod = daysUntil,
+      estimatedCycleLength = estimatedCycleLen,
+      isOverdue = isOverdue,
+      daysOverdue = daysOverdue
     )
   }
 
@@ -336,24 +432,24 @@ object CycleAnalyticsEngine {
     todayEntry: DailyEntry?,
     latestCycle: DerivedCycle?,
     prediction: CyclePrediction?,
+    fallbackCycleLength: Int,
     showFertileWindow: Boolean
   ): CyclePhase {
-    if (todayEntry?.isPeriod == true) return CyclePhase.MENSTRUAL
-    if (latestCycle == null) return CyclePhase.UNKNOWN
-    if (showFertileWindow && prediction?.fertileWindowStart != null && prediction.fertileWindowEnd != null) {
-      if (today >= prediction.fertileWindowStart && today <= prediction.fertileWindowEnd) {
-        return CyclePhase.FERTILE_WINDOW
-      }
-      if (today > prediction.fertileWindowEnd) {
-        return CyclePhase.LUTEAL
-      }
+    if (latestCycle == null) {
+      return if (todayEntry?.isPeriod == true) CyclePhase.MENSTRUAL else CyclePhase.UNKNOWN
     }
     val dayInCycle = latestCycle.startDate.daysUntil(today) + 1
-    return when {
-      dayInCycle <= latestCycle.periodDurationDays -> CyclePhase.MENSTRUAL
-      dayInCycle <= 13 -> CyclePhase.FOLLICULAR
-      else -> CyclePhase.LUTEAL
-    }
+    val isInActivePeriodSpan = todayEntry?.isPeriod == true &&
+      today >= latestCycle.startDate &&
+      today <= latestCycle.endDate
+    val estimatedCycleLen = prediction?.estimatedCycleLength ?: fallbackCycleLength
+    return classifyCycleDayPhase(
+      dayInCycle = dayInCycle,
+      periodDurationDays = latestCycle.periodDurationDays,
+      estimatedCycleLength = estimatedCycleLen,
+      isPeriodDay = isInActivePeriodSpan,
+      showFertileWindow = showFertileWindow
+    )
   }
 
   private fun buildVariabilityComparison(lengths: List<Int>): String? {
@@ -375,11 +471,13 @@ object CycleAnalyticsEngine {
   ): List<Pair<Int, Float>> {
     if (cycles.isEmpty()) return emptyList()
     val byDay = mutableMapOf<Int, MutableList<Int>>()
-    for (entry in entries) {
-      val cycle = cycles.lastOrNull { it.startDate <= entry.date } ?: continue
-      val day = cycle.startDate.daysUntil(entry.date) + 1
-      if (day in 1..32 && (entry.crampScore > 0 || entry.isPeriod)) {
-        byDay.getOrPut(day) { mutableListOf() }.add(entry.crampScore)
+    cycles.forEachIndexed { idx, cycle ->
+      val cycleEntries = entriesForCycle(idx, cycles, entries)
+      for (entry in cycleEntries) {
+        val day = cycle.startDate.daysUntil(entry.date) + 1
+        if (day >= 1 && (entry.crampScore > 0 || entry.isPeriod)) {
+          byDay.getOrPut(day) { mutableListOf() }.add(entry.crampScore)
+        }
       }
     }
     return byDay.entries
@@ -394,14 +492,13 @@ object CycleAnalyticsEngine {
     if (entries.isEmpty()) return emptyList()
     val allSymptoms = entries.flatMap { it.symptoms }.distinct()
     val totalCycles = cycles.size.coerceAtLeast(1)
+    val cycleEntryBuckets = cycles.indices.map { idx -> entriesForCycle(idx, cycles, entries) }
 
     return allSymptoms.map { symptom ->
       val matchingEntries = entries.filter { symptom in it.symptoms }
       val cyclesWithSymptom = if (cycles.isNotEmpty()) {
-        cycles.count { cycle ->
-          val nextStart = cycles.firstOrNull { it.cycleIndex == cycle.cycleIndex + 1 }?.startDate
-          val cycleEnd = nextStart?.minusDays(1) ?: cycle.endDate.plusDays(35)
-          matchingEntries.any { it.date >= cycle.startDate && it.date <= cycleEnd }
+        cycleEntryBuckets.count { bucket ->
+          bucket.any { symptom in it.symptoms }
         }
       } else 0
 
@@ -441,23 +538,27 @@ object CycleAnalyticsEngine {
   private fun computeEnergyByPhase(
     cycles: List<DerivedCycle>,
     entries: List<DailyEntry>,
-    fallbackCycleLen: Int,
+    estimatedCycleLen: Int,
     showFertileWindow: Boolean
   ): Map<CyclePhase, Float> {
     if (cycles.isEmpty()) return emptyMap()
     val buckets = mutableMapOf<CyclePhase, MutableList<Int>>()
-    for (entry in entries) {
-      val energy = entry.energyLevel ?: continue
-      val cycle = cycles.lastOrNull { it.startDate <= entry.date } ?: continue
-      val day = cycle.startDate.daysUntil(entry.date) + 1
-      val cycleLen = cycle.cycleLengthDays ?: fallbackCycleLen
-      val phase = when {
-        entry.isPeriod || day <= cycle.periodDurationDays -> CyclePhase.MENSTRUAL
-        showFertileWindow && day in (cycleLen - 19)..(cycleLen - 13) -> CyclePhase.FERTILE_WINDOW
-        day < (cycleLen - 14) -> CyclePhase.FOLLICULAR
-        else -> CyclePhase.LUTEAL
+    cycles.forEachIndexed { idx, cycle ->
+      val cycleEntries = entriesForCycle(idx, cycles, entries)
+      val cycleLen = cycle.cycleLengthDays ?: estimatedCycleLen
+      for (entry in cycleEntries) {
+        val energy = entry.energyLevel ?: continue
+        val day = cycle.startDate.daysUntil(entry.date) + 1
+        val isPeriodDay = entry.isPeriod && entry.date <= cycle.endDate
+        val phase = classifyCycleDayPhase(
+          dayInCycle = day,
+          periodDurationDays = cycle.periodDurationDays,
+          estimatedCycleLength = cycleLen,
+          isPeriodDay = isPeriodDay,
+          showFertileWindow = showFertileWindow
+        )
+        buckets.getOrPut(phase) { mutableListOf() }.add(energy)
       }
-      buckets.getOrPut(phase) { mutableListOf() }.add(energy)
     }
     return buckets.mapValues { (_, list) -> list.average().toFloat() }
   }
@@ -493,11 +594,11 @@ object CycleAnalyticsEngine {
       }
     }
 
-    // 2. Stress vs Low Mood / Mood Swings
+    // 2. Stress vs Low Mood / Mood Swings (evaluates both default and custom negative moods)
     val stressMoodPairs = entries.mapNotNull { e ->
       e.stressLevel?.let { stress ->
         val hasLowOrSwing = e.moodSwingLevel != MoodSwingLevel.NONE ||
-          e.moods.any { it in DefaultCatalog.negativeMoods }
+          e.moods.any { DefaultCatalog.isNegativeMood(it) }
         stress to hasLowOrSwing
       }
     }
@@ -526,17 +627,31 @@ object CycleAnalyticsEngine {
     }
 
     // 3. Physical Activity vs Symptom Burden
-    val activityPairs = entries.filter { it.hasAnyDetails }
+    // Only include days where activity was explicitly logged (ActivityLevel != NONE or exerciseMinutes != null).
+    // Absent activity fields are never classified as rest days.
+    val activityPairs = entries.filter {
+      it.activityLevel != ActivityLevel.NONE || it.exerciseMinutes != null
+    }
     if (activityPairs.size >= 4) {
-      val activeDays = activityPairs.filter { it.activityLevel != ActivityLevel.NONE || (it.exerciseMinutes ?: 0) >= 15 }
-      val inactiveDays = activityPairs.filter { it.activityLevel == ActivityLevel.NONE && (it.exerciseMinutes ?: 0) < 15 }
+      val activeDays = activityPairs.filter {
+        it.activityLevel == ActivityLevel.LIGHT ||
+          it.activityLevel == ActivityLevel.MODERATE ||
+          it.activityLevel == ActivityLevel.HIGH ||
+          (it.exerciseMinutes ?: 0) >= 15
+      }
+      val inactiveDays = activityPairs.filter {
+        it.activityLevel != ActivityLevel.LIGHT &&
+          it.activityLevel != ActivityLevel.MODERATE &&
+          it.activityLevel != ActivityLevel.HIGH &&
+          (it.exerciseMinutes ?: 0) < 15
+      }
       if (activeDays.isNotEmpty() && inactiveDays.isNotEmpty()) {
         val avgSymActive = activeDays.map { it.symptoms.size + (it.crampScore * 0.5f) }.average().toFloat()
         val avgSymRest = inactiveDays.map { it.symptoms.size + (it.crampScore * 0.5f) }.average().toFloat()
         val msg = if (avgSymActive < avgSymRest - 0.3f) {
           "Symptom load was lighter on active days (${format1(avgSymActive)} score) compared with rest days (${format1(avgSymRest)}). These patterns appeared together in your data."
         } else {
-          "Logged symptom load averaged ${format1(avgSymActive)} on active days vs ${format1(avgSymRest)} on non-active days. These patterns appeared together in your data."
+          "Logged symptom load averaged ${format1(avgSymActive)} on active days vs ${format1(avgSymRest)} on rest days. These patterns appeared together in your data."
         }
         results.add(
           CrossFactorInsight(
@@ -559,22 +674,30 @@ object CycleAnalyticsEngine {
     entries: List<DailyEntry>
   ): List<AgeTrendBucket> {
     if (cycles.isEmpty()) return emptyList()
-    return cycles.groupBy { it.userAgeAtStart }
+    val datedCycles = cycles.mapIndexedNotNull { idx, cycle ->
+      val age = cycle.userAgeAtStart ?: return@mapIndexedNotNull null
+      Triple(idx, cycle, age)
+    }
+    if (datedCycles.isEmpty()) return emptyList()
+
+    return datedCycles.groupBy { it.third }
       .toSortedMap()
-      .map { (age, ageCycles) ->
+      .map { (age, triples) ->
+        val ageCycles = triples.map { it.second }
         val lengths = ageCycles.mapNotNull { it.cycleLengthDays }
         val avgLen = lengths.takeIf { it.isNotEmpty() }?.average()?.toFloat()
         val avgPeriod = ageCycles.map { it.periodDurationDays }.average().toFloat()
         val avgCramp = ageCycles.map { it.averageCrampScore }.average().toFloat()
 
-        val ageEntries = entries.filter { entry ->
-          ageCycles.any { c ->
-            val nextStart = cycles.firstOrNull { it.cycleIndex == c.cycleIndex + 1 }?.startDate
-            val end = nextStart?.minusDays(1) ?: c.endDate.plusDays(35)
-            entry.date >= c.startDate && entry.date <= end
-          }
+        val ageEntries = triples.flatMap { (idx, _, _) ->
+          entriesForCycle(idx, cycles, entries)
         }
-        val topSymptom = ageEntries.flatMap { it.symptoms }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        val topSymptom = ageEntries
+          .flatMap { it.symptoms }
+          .groupingBy { it }
+          .eachCount()
+          .maxByOrNull { it.value }
+          ?.key
 
         AgeTrendBucket(
           ageYears = age,
@@ -618,7 +741,7 @@ object CycleAnalyticsEngine {
     if (completedLengths.size >= 2) {
       val medianLen = completedLengths.medianOrNull() ?: 28f
       val currentDay = latestCycle.startDate.daysUntil(today) + 1
-      if (currentDay > medianLen + 7 && currentDay < 100) {
+      if (currentDay > medianLen + 7) {
         anomalies.add(
           CycleAnomaly(
             title = "Cycle running longer than typical",
@@ -683,8 +806,7 @@ object CycleAnalyticsEngine {
     moodSwingRate: Float,
     energyByPhase: Map<CyclePhase, Float>,
     crossFactors: List<CrossFactorInsight>,
-    entries: List<DailyEntry>,
-    allCycles: List<DerivedCycle>
+    entries: List<DailyEntry>
   ): List<PersonalInsightCard> {
     val cards = mutableListOf<PersonalInsightCard>()
 
@@ -700,20 +822,23 @@ object CycleAnalyticsEngine {
       )
     }
 
-    // Peak cramp day observation
-    if (allCycles.size >= 2 && crampByDay.isNotEmpty()) {
+    // Peak cramp day observation: numerator and denominator strictly use the same windowedCycles
+    if (windowedCycles.size >= 2 && crampByDay.isNotEmpty()) {
       val peakDay = crampByDay.maxByOrNull { it.second }
       if (peakDay != null && peakDay.second >= 1f) {
-        val cyclesWithPeakOnDay = allCycles.count { cycle ->
+        val cyclesWithPeakOnDay = windowedCycles.indices.count { idx ->
+          val cycle = windowedCycles[idx]
           val targetDate = cycle.startDate.plusDays(peakDay.first - 1)
-          val dayEntry = entries.firstOrNull { it.date == targetDate }
+          val nextStart = windowedCycles.getOrNull(idx + 1)?.startDate
+          val withinCycle = nextStart == null || targetDate < nextStart
+          val dayEntry = if (withinCycle) entries.firstOrNull { it.date == targetDate } else null
           dayEntry != null && dayEntry.crampScore >= (cycle.maxCrampScore - 1).coerceAtLeast(1)
         }
         cards.add(
           PersonalInsightCard(
             category = "Pain pattern",
             title = "Peak Cramp Timing",
-            statement = "Cycle Day ${peakDay.first} has had your highest average cramps (${format1(peakDay.second)}/5), appearing strongly in $cyclesWithPeakOnDay of ${allCycles.size} cycle(s)."
+            statement = "Cycle Day ${peakDay.first} has had your highest average cramps (${format1(peakDay.second)}/5), appearing strongly in $cyclesWithPeakOnDay of ${windowedCycles.size} cycle(s)."
           )
         )
       }

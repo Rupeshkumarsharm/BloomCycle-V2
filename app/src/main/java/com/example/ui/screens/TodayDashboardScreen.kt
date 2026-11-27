@@ -164,9 +164,9 @@ fun TodayDashboardScreen(
                     Text(
                       text = if (pred != null) {
                         when {
+                          pred.isOverdue -> "+${pred.daysOverdue}d"
                           pred.daysUntilNextPeriod > 0 -> "${pred.daysUntilNextPeriod}d"
-                          pred.daysUntilNextPeriod == 0 -> "Today"
-                          else -> "Window"
+                          else -> "Today"
                         }
                       } else "—",
                       style = MaterialTheme.typography.headlineSmall,
@@ -174,7 +174,7 @@ fun TodayDashboardScreen(
                       color = Color.White
                     )
                     Text(
-                      text = "Est. next",
+                      text = if (pred?.isOverdue == true) "Past est." else "Est. next",
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White.copy(alpha = 0.9f)
                     )
@@ -273,13 +273,18 @@ fun TodayDashboardScreen(
               title = "Next period",
               value = snapshot.prediction?.let { p ->
                 when {
+                  p.isOverdue -> "${p.daysOverdue}d past est."
                   p.daysUntilNextPeriod > 0 -> "In ~${p.daysUntilNextPeriod} days"
-                  p.daysUntilNextPeriod == 0 -> "Estimated today"
-                  else -> "Est. window"
+                  else -> "Estimated today"
                 }
               } ?: "Need 1+ period",
-              subtitle = snapshot.prediction?.let { "Est. ${it.nextPeriodStart.shortLabel()}" }
-                ?: "Estimated once logged",
+              subtitle = snapshot.prediction?.let { p ->
+                if (p.isOverdue) {
+                  "Est. ${p.nextPeriodStart.shortLabel()} • timing varies"
+                } else {
+                  "Est. ${p.nextPeriodStart.shortLabel()}"
+                }
+              } ?: "Estimated once logged",
               accent = MaterialTheme.colorScheme.secondary,
               modifier = Modifier.weight(1f),
               onClick = onOpenCalendar

@@ -186,6 +186,18 @@ fun InsightsScreen(
 private fun CycleOverviewMetricsCard(snapshot: AnalyticsSnapshot) {
   BloomCard {
     Text("Cycle & period statistics", style = MaterialTheme.typography.titleMedium)
+    if (snapshot.totalCyclesCount > 0) {
+      val countCaption = if (snapshot.selectedWindow != AnalyticsWindow.ALL) {
+        "Showing ${snapshot.windowedCyclesCount} of ${snapshot.totalCyclesCount} logged cycle(s) (${snapshot.selectedWindow.label})"
+      } else {
+        "${snapshot.totalCyclesCount} logged cycle(s) total"
+      }
+      Text(
+        text = countCaption,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+    }
     Spacer(modifier = Modifier.height(10.dp))
 
     if (snapshot.totalCyclesCount == 0) {
@@ -299,7 +311,11 @@ private fun PredictionDetailsCard(snapshot: AnalyticsSnapshot, showFertile: Bool
     } else {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-          text = "Estimated next period: ${pred.nextPeriodStart.mediumLabel()}",
+          text = if (pred.isOverdue) {
+            "Estimated period passed ${pred.daysOverdue} day(s) ago (est. ${pred.nextPeriodStart.mediumLabel()})"
+          } else {
+            "Estimated next period: ${pred.nextPeriodStart.mediumLabel()}"
+          },
           style = MaterialTheme.typography.titleSmall,
           color = MaterialTheme.colorScheme.primary
         )
@@ -543,7 +559,7 @@ private fun AgeTrendsSection(snapshot: AnalyticsSnapshot) {
     Spacer(modifier = Modifier.height(10.dp))
     if (snapshot.ageTrends.isEmpty()) {
       Text(
-        text = "No historical cycles available yet for age-grouped comparison.",
+        text = "No age-grouped cycles available yet. Add a date of birth in profile settings and log cycles to compare by age.",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )

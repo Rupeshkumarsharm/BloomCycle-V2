@@ -36,6 +36,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -239,7 +240,7 @@ class BloomCycleRoomSchemaTest {
             .build()
         )
       }
-      .addMigrations(BloomDatabase.MIGRATION_2_3)
+      .addMigrations(BloomDatabase.MIGRATION_2_3, BloomDatabase.MIGRATION_3_4)
       .allowMainThreadQueries()
       .build()
 
@@ -261,11 +262,153 @@ class BloomCycleRoomSchemaTest {
       assertTrue(options.any { it.type == CustomOptionType.TAG && it.label.equals("Hydration", ignoreCase = true) })
       assertTrue(options.any { it.type == CustomOptionType.MOOD && it.label == "Balanced, calm" })
 
-      // Inserting a case-insensitive duplicate in v3 must be ignored by the unique NOCASE index
+      // Inserting a case-insensitive duplicate in v3/v4 must be ignored by the unique NOCASE index
       migratedDb.customOptionDao().insertOption(
         CustomOptionEntity(type = CustomOptionType.TAG, label = "HYDRATION", createdAtMillis = 999L)
       )
       assertEquals(2, migratedDb.customOptionDao().getAllOptionsOnce().size)
+    } finally {
+      migratedDb.close()
+      dbFile.delete()
+    }
+  }
+
+  @Test
+  fun `room migration v3 to v4 preserves existing records and allows nullable dob and userAgeAtStart`() = runBlocking {
+    val dbFile = File(context.cacheDir, "migration_v3_v4_test.db")
+    if (dbFile.exists()) dbFile.delete()
+
+    val v3Config = SupportSQLiteOpenHelper.Configuration.builder(context)
+      .name(dbFile.absolutePath)
+      .callback(object : SupportSQLiteOpenHelper.Callback(3) {
+        override fun onCreate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `user_profile` (
+              `id` TEXT NOT NULL, `name` TEXT NOT NULL, `dob` TEXT NOT NULL,
+              `relationshipStatus` TEXT NOT NULL, `customRelationshipLabel` TEXT NOT NULL,
+              `defaultCycleLength` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL,
+              PRIMARY KEY(`id`)
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `daily_entries` (
+              `date` TEXT NOT NULL, `isPeriod` INTEGER NOT NULL, `flowLevel` TEXT NOT NULL,
+              `spotting` INTEGER NOT NULL, `isPeriodStartOverride` INTEGER NOT NULL,
+              `isPeriodEndOverride` INTEGER NOT NULL, `flowChangesNote` TEXT NOT NULL,
+              `crampScore` INTEGER NOT NULL, `painTiming` TEXT NOT NULL,
+              `moods` TEXT NOT NULL, `moodSwingLevel` TEXT NOT NULL,
+              `symptoms` TEXT NOT NULL, `symptomTiming` TEXT NOT NULL,
+              `sleepDurationHours` REAL, `sleepQuality` INTEGER, `sleepTimingNote` TEXT NOT NULL,
+              `energyLevel` INTEGER, `stressLevel` INTEGER, `stressTriggers` TEXT NOT NULL,
+              `activityLevel` TEXT NOT NULL, `exerciseMinutes` INTEGER, `waterCups` INTEGER,
+              `caffeineCups` INTEGER, `medicationTaken` INTEGER NOT NULL, `medicationNote` TEXT NOT NULL,
+              `customTags` TEXT NOT NULL, `notes` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL,
+              PRIMARY KEY(`date`)
+            )
+            """.trimIndent()
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_daily_entries_isPeriod` ON `daily_entries` (`isPeriod`)")
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `cycles` (
+              `cycleIndex` INTEGER NOT NULL, `startDate` TEXT NOT NULL, `endDate` TEXT NOT NULL,
+              `periodDurationDays` INTEGER NOT NULL, `cycleLengthDays` INTEGER,
+              `averageCrampScore` REAL NOT NULL, `maxCrampScore` INTEGER NOT NULL,
+              `totalSymptomLogs` INTEGER NOT NULL, `associatedSymptoms` TEXT NOT NULL,
+              `symptomCounts` TEXT NOT NULL, `moodCounts` TEXT NOT NULL,
+              `dominantMood` TEXT, `userAgeAtStart` INTEGER NOT NULL,
+              `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`cycleIndex`)
+            )
+            """.trimIndent()
+          )
+          db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_cycles_startDate` ON `cycles` (`startDate`)")
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `custom_options` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `type` TEXT NOT NULL, `label` TEXT NOT NULL COLLATE NOCASE, `createdAtMillis` INTEGER NOT NULL
+            )
+            """.trimIndent()
+          )
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_custom_options_type_label` ON `custom_options` (`type`, `label`)"
+          )
+        }
+
+        override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+      })
+      .build()
+
+    FrameworkSQLiteOpenHelperFactory().create(v3Config).use { helper ->
+      val v3Db = helper.writableDatabase
+      v3Db.execSQL(
+        "INSERT INTO `user_profile` VALUES ('u-v3', 'Nadia', '1995-08-20', 'SINGLE', '', 29, 1000)"
+      )
+      v3Db.execSQL(
+        """
+        INSERT INTO `daily_entries` VALUES (
+          '2026-08-01', 1, 'MEDIUM', 0, 1, 0, '', 2, 'ANY',
+          '["Calm"]', 'NONE', '["Headache"]', 'ANY',
+          7.0, 4, '', 3, 2, '', 'REST', 0, 6, 1, 0, '', '[]', 'v3 entry', 2000
+        )
+        """.trimIndent()
+      )
+      v3Db.execSQL(
+        """
+        INSERT INTO `cycles` VALUES (
+          1, '2026-08-01', '2026-08-04', 4, NULL, 2.0, 2, 1,
+          '["Headache"]', '{"Headache":1}', '{"Calm":1}', 'Calm', 30, 2000
+        )
+        """.trimIndent()
+      )
+    }
+
+    val migratedDb = Room.databaseBuilder(context, BloomDatabase::class.java, dbFile.name)
+      .openHelperFactory { configuration ->
+        FrameworkSQLiteOpenHelperFactory().create(
+          SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbFile.absolutePath)
+            .callback(configuration.callback)
+            .build()
+        )
+      }
+      .addMigrations(BloomDatabase.MIGRATION_2_3, BloomDatabase.MIGRATION_3_4)
+      .allowMainThreadQueries()
+      .build()
+
+    try {
+      // Existing v3 records preserved intact
+      val existingProfile = migratedDb.userProfileDao().getProfileOnce()?.toDomain()
+      assertEquals("Nadia", existingProfile?.name)
+      assertEquals(CycleDate(1995, 8, 20), existingProfile?.dob)
+
+      val existingCycle = migratedDb.cycleDao().getAllCyclesOnce().single().toDomain()
+      assertEquals(30, existingCycle.userAgeAtStart)
+
+      // v4 schema now supports storing a profile with null DOB and syncing cycles with null userAgeAtStart
+      val repo = BloomRepository(
+        profileDao = migratedDb.userProfileDao(),
+        entryDao = migratedDb.dailyEntryDao(),
+        cycleDao = migratedDb.cycleDao(),
+        customOptionDao = migratedDb.customOptionDao(),
+        preferencesStore = PreferencesStore(context),
+        database = migratedDb
+      )
+      repo.saveProfile(
+        UserProfile(
+          id = "u-v3",
+          name = "Nadia",
+          dob = null,
+          defaultCycleLength = 29
+        )
+      )
+      val updatedProfile = migratedDb.userProfileDao().getProfileOnce()?.toDomain()
+      assertNull(updatedProfile?.dob)
+      val syncedCycle = migratedDb.cycleDao().getAllCyclesOnce().single().toDomain()
+      assertNull(syncedCycle.userAgeAtStart)
     } finally {
       migratedDb.close()
       dbFile.delete()
