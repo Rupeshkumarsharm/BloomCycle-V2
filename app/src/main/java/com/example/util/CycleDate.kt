@@ -71,6 +71,9 @@ data class CycleDate(
     compareValuesBy(this, other, { it.year }, { it.month }, { it.day })
 
   companion object {
+    const val MIN_VALID_YEAR = 1900
+    const val MAX_VALID_YEAR = 2100
+
     fun today(): CycleDate {
       val cal = Calendar.getInstance()
       return CycleDate(
@@ -85,9 +88,16 @@ data class CycleDate(
       val trimmed = iso.trim()
       val parts = trimmed.split("-")
       if (parts.size != 3) return null
-      val y = parts[0].toIntOrNull() ?: return null
-      val m = parts[1].toIntOrNull() ?: return null
-      val d = parts[2].toIntOrNull() ?: return null
+      val yearPart = parts[0]
+      val monthPart = parts[1]
+      val dayPart = parts[2]
+      if (yearPart.length != 4 || !yearPart.all { it.isDigit() }) return null
+      if (monthPart.length !in 1..2 || !monthPart.all { it.isDigit() }) return null
+      if (dayPart.length !in 1..2 || !dayPart.all { it.isDigit() }) return null
+      val y = yearPart.toIntOrNull() ?: return null
+      val m = monthPart.toIntOrNull() ?: return null
+      val d = dayPart.toIntOrNull() ?: return null
+      if (y !in MIN_VALID_YEAR..MAX_VALID_YEAR) return null
       if (m !in 1..12) return null
       val maxD = daysInMonth(y, m)
       if (d !in 1..maxD) return null

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +50,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -57,14 +62,58 @@ import com.example.domain.model.DailyEntry
 import com.example.domain.model.FlowLevel
 import com.example.ui.components.BloomCard
 import com.example.ui.theme.FertileAccentColor
-import com.example.ui.theme.FlowHeavyColor
-import com.example.ui.theme.FlowLightColor
 import com.example.ui.theme.FlowMediumColor
-import com.example.ui.theme.FlowVeryHeavyColor
 import com.example.ui.theme.MoodIndicatorColor
 import com.example.ui.theme.SpottingDotColor
+import com.example.ui.theme.flowCellBackgroundColor
+import com.example.ui.theme.flowCellForegroundColor
 import com.example.ui.viewmodel.BloomUiState
 import com.example.util.CycleDate
+import java.util.Locale
+
+internal fun buildCalendarDayContentDescription(
+  date: CycleDate,
+  isToday: Boolean,
+  isSelected: Boolean,
+  entry: DailyEntry?,
+  cycleDay: Int?,
+  isPredictedPeriod: Boolean,
+  isFertile: Boolean,
+  isOvulation: Boolean
+): String {
+  val parts = mutableListOf<String>()
+  parts.add(date.mediumLabel())
+  if (isToday) parts.add("Today")
+  if (isSelected) parts.add("Selected")
+  if (cycleDay != null) parts.add("Cycle Day $cycleDay")
+
+  if (entry?.isPeriod == true) {
+    val flowPart = if (entry.flowLevel != FlowLevel.NONE) {
+      "Period, ${entry.flowLevel.label.lowercase(Locale.US)} flow"
+    } else {
+      "Period"
+    }
+    parts.add(flowPart)
+  } else if (isPredictedPeriod) {
+    parts.add("Estimated period")
+  }
+
+  if (entry?.spotting == true) {
+    parts.add("Spotting")
+  }
+  if (isOvulation) {
+    parts.add("Estimated ovulation day")
+  } else if (isFertile) {
+    parts.add("Estimated fertile window")
+  }
+  if ((entry?.crampScore ?: 0) > 0) {
+    parts.add("Cramps ${entry!!.crampScore} out of 5")
+  }
+  if (!entry?.notes.isNullOrBlank()) {
+    parts.add("Has note")
+  }
+  return parts.joinToString(", ")
+}
 
 @Composable
 fun CalendarScreen(
@@ -72,11 +121,18 @@ fun CalendarScreen(
   onSelectDate: (CycleDate) -> Unit,
   onEditSelectedDay: (CycleDate) -> Unit
 ) {
-  val today = CycleDate.today()
+  val today = uiState.currentDate
   var displayedMonth by remember { mutableStateOf(uiState.selectedDate.atDay(1)) }
   val selectedDate = uiState.selectedDate
   val prediction = uiState.analytics.prediction
   val showFertile = uiState.preferences.showFertileWindow
+
+  LaunchedEffect(selectedDate.year, selectedDate.month) {
+    val targetMonth = selectedDate.atDay(1)
+    if (displayedMonth != targetMonth) {
+      displayedMonth = targetMonth
+    }
+  }
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val isWide = maxWidth >= 720.dp
@@ -188,7 +244,8 @@ private fun CalendarMonthCard(
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
           text = displayedMonth.monthYearLabel(),
-          style = MaterialTheme.typography.headlineSmall
+          style = MaterialTheme.typography.headlineSmall,
+          modifier = Modifier.testTag("calendar_month_header")
         )
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +287,7 @@ private fun CalendarMonthCard(
       ) {
         week.forEach { date ->
           if (date == null) {
-            Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
+            Spacer(modifier = Modifier.weight(1f).padding(vertical = 2.dp).height(52.dp))
           } else {
             val entry = uiState.entriesByDate[date]
             val isPeriod = entry?.isPeriod == true
@@ -250,20 +307,29 @@ private fun CalendarMonthCard(
               if (d >= 1) d else null
             }
 
-            val periodBg = when (entry?.flowLevel) {
-              FlowLevel.VERY_HEAVY -> FlowVeryHeavyColor
-              FlowLevel.HEAVY -> FlowHeavyColor
-              FlowLevel.MEDIUM -> FlowMediumColor
-              FlowLevel.LIGHT -> FlowLightColor
-              else -> if (isPeriod) FlowMediumColor else Color.Transparent
-            }
+            val periodBg = flowCellBackgroundColor(entry?.flowLevel, isPeriod)
+            val periodFg = flowCellForegroundColor(
+              flowLevel = entry?.flowLevel,
+              isPeriod = isPeriod,
+              defaultOnSurface = MaterialTheme.colorScheme.onSurface
+            )
             val primaryColor = MaterialTheme.colorScheme.primary
+            val dayDescription = buildCalendarDayContentDescription(
+              date = date,
+              isToday = isToday,
+              isSelected = isSelected,
+              entry = entry,
+              cycleDay = cycleDay,
+              isPredictedPeriod = isPredictedPeriod,
+              isFertile = isFertile,
+              isOvulation = isOvulation
+            )
 
             Box(
               modifier = Modifier
                 .weight(1f)
-                .aspectRatio(0.95f)
                 .padding(vertical = 2.dp)
+                .height(52.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(
                   when {
@@ -291,7 +357,14 @@ private fun CalendarMonthCard(
                     Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
                   } else Modifier
                 )
-                .clickable { onSelectDay(date) }
+                .clickable(
+                  role = Role.Button,
+                  onClickLabel = "Select ${date.mediumLabel()}"
+                ) { onSelectDay(date) }
+                .semantics(mergeDescendants = true) {
+                  contentDescription = dayDescription
+                  selected = isSelected
+                }
                 .testTag("cal_day_${date.toIsoString()}"),
               contentAlignment = Alignment.Center
             ) {
@@ -303,7 +376,8 @@ private fun CalendarMonthCard(
                   text = date.day.toString(),
                   style = MaterialTheme.typography.bodyMedium,
                   fontWeight = if (isSelected || isToday || isPeriod) FontWeight.Bold else FontWeight.Medium,
-                  color = if (isPeriod) Color.White else MaterialTheme.colorScheme.onSurface
+                  color = periodFg,
+                  modifier = Modifier.clearAndSetSemantics {}
                 )
 
                 // Subtle visual indicator dots (spotting, cramps, mood, ovulation, notes)
@@ -320,7 +394,7 @@ private fun CalendarMonthCard(
                       Modifier
                         .size(4.5.dp)
                         .clip(CircleShape)
-                        .background(if (isPeriod) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.tertiary)
+                        .background(if (isPeriod) periodFg.copy(alpha = 0.9f) else MaterialTheme.colorScheme.tertiary)
                     )
                   }
                   if (entry?.moods?.isNotEmpty() == true || entry?.symptoms?.isNotEmpty() == true) {
@@ -328,7 +402,7 @@ private fun CalendarMonthCard(
                       Modifier
                         .size(4.5.dp)
                         .clip(CircleShape)
-                        .background(if (isPeriod) Color.White.copy(alpha = 0.7f) else MoodIndicatorColor)
+                        .background(if (isPeriod) periodFg.copy(alpha = 0.75f) else MoodIndicatorColor)
                     )
                   }
                   if (isOvulation) {
@@ -340,7 +414,8 @@ private fun CalendarMonthCard(
                   Text(
                     text = "D$cycleDay",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isPeriod) Color.White.copy(alpha = 0.88f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isPeriod) periodFg else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics {}
                   )
                 }
               }
@@ -348,8 +423,8 @@ private fun CalendarMonthCard(
               if (!entry?.notes.isNullOrBlank()) {
                 Icon(
                   imageVector = Icons.Filled.Bookmark,
-                  contentDescription = "Has note",
-                  tint = if (isPeriod) Color.White else MaterialTheme.colorScheme.primary,
+                  contentDescription = null,
+                  tint = if (isPeriod) periodFg else MaterialTheme.colorScheme.primary,
                   modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(3.dp)

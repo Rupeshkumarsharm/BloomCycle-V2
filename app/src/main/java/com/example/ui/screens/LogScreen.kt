@@ -44,7 +44,7 @@ fun LogScreen(
   onAddCustomOption: (CustomOptionType, String) -> Unit
 ) {
   val date = uiState.selectedDate
-  val today = CycleDate.today()
+  val today = uiState.currentDate
   val existing = uiState.entriesByDate[date]
 
   val cycleForDay = uiState.analytics.cycles.lastOrNull { it.startDate <= date }

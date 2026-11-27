@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
@@ -151,7 +153,7 @@ fun YouSettingsScreen(
               )
               if (profile != null) {
                 val dob = profile.dob
-                val age = profile.ageOn()
+                val age = profile.ageOn(uiState.currentDate)
                 Text(
                   text = if (dob != null && age != null) {
                     "Age $age • Born ${dob.mediumLabel()}"
@@ -396,6 +398,7 @@ fun YouSettingsScreen(
   if (editProfileDialog) {
     EditProfileDialog(
       initialProfile = profile,
+      today = uiState.currentDate,
       onDismiss = { editProfileDialog = false },
       onSave = {
         onSaveProfile(it)
@@ -473,10 +476,10 @@ fun YouSettingsScreen(
 @Composable
 private fun EditProfileDialog(
   initialProfile: UserProfile?,
+  today: CycleDate,
   onDismiss: () -> Unit,
   onSave: (UserProfile) -> Unit
 ) {
-  val today = CycleDate.today()
   var name by remember { mutableStateOf(initialProfile?.name.orEmpty()) }
   var dob by remember { mutableStateOf(initialProfile?.dob) }
   var relStatus by remember { mutableStateOf(initialProfile?.relationshipStatus ?: RelationshipStatus.PREFER_NOT_TO_SAY) }
@@ -488,7 +491,13 @@ private fun EditProfileDialog(
     onDismissRequest = onDismiss,
     title = { Text("Edit local profile") },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .testTag("edit_profile_dialog_scroll"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
         OutlinedTextField(
           value = name,
           onValueChange = { name = it },
@@ -540,7 +549,8 @@ private fun EditProfileDialog(
             FilterChip(
               selected = relStatus == status,
               onClick = { relStatus = status },
-              label = { Text(status.label) }
+              label = { Text(status.label) },
+              modifier = Modifier.testTag("edit_profile_rel_${status.name.lowercase()}")
             )
           }
         }
@@ -550,7 +560,9 @@ private fun EditProfileDialog(
             onValueChange = { customRel = it },
             label = { Text("Custom status") },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("edit_profile_custom_relationship_input")
           )
         }
       }
@@ -569,11 +581,15 @@ private fun EditProfileDialog(
               createdAtMillis = initialProfile?.createdAtMillis ?: System.currentTimeMillis()
             )
           )
-        }
+        },
+        modifier = Modifier.testTag("edit_profile_save_btn")
       ) { Text("Save") }
     },
     dismissButton = {
-      OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+      OutlinedButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("edit_profile_cancel_btn")
+      ) { Text("Cancel") }
     }
   )
 

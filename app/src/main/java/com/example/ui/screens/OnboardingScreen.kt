@@ -92,6 +92,7 @@ fun OnboardingScreen(
   var editingCycleEnd by remember { mutableStateOf(false) }
   var draftCycleStart by remember { mutableStateOf(CycleDate.today().minusDays(28)) }
   var draftCycleEnd by remember { mutableStateOf(CycleDate.today().minusDays(24)) }
+  var pastCycleError by remember { mutableStateOf<String?>(null) }
   var showPinSetup by remember { mutableStateOf(false) }
 
   val today = CycleDate.today()
@@ -328,24 +329,39 @@ fun OnboardingScreen(
                 ) {
                   OutlinedButton(
                     onClick = { editingCycleStart = true },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).testTag("past_cycle_start_btn")
                   ) {
                     Text("Start: ${draftCycleStart.shortLabel()}")
                   }
                   OutlinedButton(
                     onClick = { editingCycleEnd = true },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).testTag("past_cycle_end_btn")
                   ) {
                     Text("End: ${draftCycleEnd.shortLabel()}")
                   }
                 }
+                val liveValidationError = PastCycleRange.validate(draftCycleStart, draftCycleEnd)
+                val displayedError = pastCycleError ?: liveValidationError
+                if (displayedError != null) {
+                  Spacer(modifier = Modifier.height(8.dp))
+                  Text(
+                    text = displayedError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("past_cycle_validation_error")
+                  )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 Button(
                   onClick = {
-                    val start = minOf(draftCycleStart, draftCycleEnd)
-                    val end = maxOf(draftCycleStart, draftCycleEnd)
-                    pastCycles.add(PastCycleRange(start, end))
-                    draftCycleStart = start.minusDays(defaultCycleLen)
+                    val error = PastCycleRange.validate(draftCycleStart, draftCycleEnd)
+                    if (error != null) {
+                      pastCycleError = error
+                      return@Button
+                    }
+                    pastCycleError = null
+                    pastCycles.add(PastCycleRange(draftCycleStart, draftCycleEnd))
+                    draftCycleStart = draftCycleStart.minusDays(defaultCycleLen)
                     draftCycleEnd = draftCycleStart.plusDays(4)
                   },
                   modifier = Modifier.fillMaxWidth().testTag("add_past_cycle_btn")
@@ -532,6 +548,7 @@ fun OnboardingScreen(
       onDateSelected = {
         draftCycleStart = it
         if (draftCycleEnd < it) draftCycleEnd = minOf(today, it.plusDays(4))
+        pastCycleError = PastCycleRange.validate(draftCycleStart, draftCycleEnd)
         editingCycleStart = false
       }
     )
@@ -547,6 +564,7 @@ fun OnboardingScreen(
       onDismiss = { editingCycleEnd = false },
       onDateSelected = {
         draftCycleEnd = it
+        pastCycleError = PastCycleRange.validate(draftCycleStart, it)
         editingCycleEnd = false
       }
     )

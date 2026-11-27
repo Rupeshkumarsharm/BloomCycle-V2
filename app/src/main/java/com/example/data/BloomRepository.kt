@@ -23,7 +23,26 @@ enum class ImportMode {
 data class PastCycleRange(
   val startDate: CycleDate,
   val endDate: CycleDate
-)
+) {
+  val spanDays: Int get() = startDate.daysUntil(endDate)
+  val inclusiveDays: Int get() = spanDays + 1
+
+  companion object {
+    const val MAX_SPAN_DAYS = 14 // Up to 15 inclusive days (14-day difference)
+    const val MAX_INCLUSIVE_DAYS = MAX_SPAN_DAYS + 1
+
+    fun validate(startDate: CycleDate, endDate: CycleDate): String? {
+      if (endDate < startDate) {
+        return "Period end date cannot be earlier than the start date."
+      }
+      val diff = startDate.daysUntil(endDate)
+      if (diff > MAX_SPAN_DAYS) {
+        return "Period duration (${diff + 1} days) exceeds the maximum supported $MAX_INCLUSIVE_DAYS days for onboarding history. Please adjust the start or end date."
+      }
+      return null
+    }
+  }
+}
 
 class BloomRepository(
   private val profileDao: UserProfileDao,
@@ -57,15 +76,19 @@ class BloomRepository(
     pastCycles: List<PastCycleRange>,
     optionalPin: String?
   ) {
+    for (range in pastCycles) {
+      val error = PastCycleRange.validate(range.startDate, range.endDate)
+      require(error == null) { error ?: "Invalid past period range." }
+    }
     writeMutex.withLock {
       withDbTransaction {
         profileDao.upsertProfile(UserProfileEntity.fromDomain(profile))
         if (pastCycles.isNotEmpty()) {
           val initialEntries = mutableListOf<DailyEntryEntity>()
           for (range in pastCycles) {
-            val start = minOf(range.startDate, range.endDate)
-            val end = maxOf(range.startDate, range.endDate)
-            val spanDays = start.daysUntil(end).coerceIn(0, 14)
+            val start = range.startDate
+            val end = range.endDate
+            val spanDays = start.daysUntil(end)
             for (offset in 0..spanDays) {
               val date = start.plusDays(offset)
               val flow = when {

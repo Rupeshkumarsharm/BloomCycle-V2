@@ -49,8 +49,70 @@ val SoftRoseGray = Color(0xFFCBB6BA)
 // Semantic Cycle & Flow Indicators
 val FlowLightColor = Color(0xFFEBA59E)
 val FlowMediumColor = Color(0xFFD9726A)
-val FlowHeavyColor = Color(0xFFC85A53)
+val FlowHeavyColor = Color(0xFFBC4B44)
 val FlowVeryHeavyColor = Color(0xFF9E3B36)
+val OnFlowLightColor = PlumEspresso
+val OnFlowDarkColor = Color.White
 val SpottingDotColor = Color(0xFFC98A4B)
 val FertileAccentColor = Color(0xFF6B8772)
 val MoodIndicatorColor = Color(0xFF9E7B9B)
+
+// Dashboard Hero Banner Tokens (WCAG AA >= 4.5:1 in both Light and Dark themes)
+val HeroLightStart = Color(0xFFB0443E)
+val HeroLightMid = Color(0xFFA63E38)
+val HeroLightEnd = Color(0xFF9A552A)
+val HeroDarkOnPrimary = Color(0xFF3E100E)
+
+data class HeroBannerColors(
+  val gradientStops: List<Color>,
+  val onHero: Color,
+  val badgeContainer: Color,
+  val onBadge: Color,
+  val primaryButtonContainer: Color,
+  val primaryButtonContent: Color,
+  val outlinedButtonBorder: Color
+)
+
+fun heroBannerColors(isDarkTheme: Boolean): HeroBannerColors = if (isDarkTheme) {
+  HeroBannerColors(
+    gradientStops = listOf(SoftCoralRose, SoftCoralRose, DarkWarmAmber),
+    onHero = HeroDarkOnPrimary,
+    badgeContainer = DarkEspressoSurface,
+    onBadge = WarmIvory,
+    primaryButtonContainer = DarkEspressoSurface,
+    primaryButtonContent = WarmIvory,
+    outlinedButtonBorder = HeroDarkOnPrimary.copy(alpha = 0.7f)
+  )
+} else {
+  HeroBannerColors(
+    gradientStops = listOf(HeroLightStart, HeroLightMid, HeroLightEnd),
+    onHero = Color.White,
+    badgeContainer = DeepTerracotta,
+    onBadge = Color.White,
+    primaryButtonContainer = CreamSurface,
+    primaryButtonContent = DeepTerracotta,
+    outlinedButtonBorder = Color.White.copy(alpha = 0.8f)
+  )
+}
+
+fun flowCellBackgroundColor(
+  flowLevel: com.example.domain.model.FlowLevel?,
+  isPeriod: Boolean
+): Color = when (flowLevel) {
+  com.example.domain.model.FlowLevel.VERY_HEAVY -> FlowVeryHeavyColor
+  com.example.domain.model.FlowLevel.HEAVY -> FlowHeavyColor
+  com.example.domain.model.FlowLevel.MEDIUM -> FlowMediumColor
+  com.example.domain.model.FlowLevel.LIGHT -> FlowLightColor
+  else -> if (isPeriod) FlowMediumColor else Color.Transparent
+}
+
+fun flowCellForegroundColor(
+  flowLevel: com.example.domain.model.FlowLevel?,
+  isPeriod: Boolean,
+  defaultOnSurface: Color
+): Color = when {
+  !isPeriod -> defaultOnSurface
+  flowLevel == com.example.domain.model.FlowLevel.VERY_HEAVY ||
+    flowLevel == com.example.domain.model.FlowLevel.HEAVY -> OnFlowDarkColor
+  else -> OnFlowLightColor
+}

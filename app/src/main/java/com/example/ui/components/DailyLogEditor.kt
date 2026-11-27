@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +42,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +68,7 @@ import com.example.domain.model.FlowLevel
 import com.example.domain.model.MoodSwingLevel
 import com.example.domain.model.TimingSlot
 import com.example.util.CycleDate
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -503,14 +506,34 @@ fun DailyLogEditor(
           val sleepVal = draft.sleepDurationHours ?: 7.0f
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
           ) {
             Text("Sleep duration", style = MaterialTheme.typography.bodyMedium)
-            Text(
-              text = if (draft.sleepDurationHours != null) "${"%.1f".format(sleepVal)} hrs" else "Not logged",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary
-            )
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+              Text(
+                text = if (draft.sleepDurationHours != null) {
+                  String.format(Locale.US, "%.1f hrs", sleepVal)
+                } else {
+                  "Not logged"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("sleep_duration_value")
+              )
+              if (draft.sleepDurationHours != null) {
+                TextButton(
+                  onClick = { commit(holder.draft.copy(sleepDurationHours = null)) },
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                  modifier = Modifier.testTag("clear_sleep_duration_btn")
+                ) {
+                  Text("Clear", style = MaterialTheme.typography.labelMedium)
+                }
+              }
+            }
           }
           Slider(
             value = sleepVal,
@@ -519,7 +542,8 @@ fun DailyLogEditor(
               holder.draft = holder.draft.copy(sleepDurationHours = snapped)
             },
             onValueChangeFinished = { commit(holder.draft) },
-            valueRange = 2f..12f
+            valueRange = 2f..12f,
+            modifier = Modifier.testTag("sleep_duration_slider")
           )
 
           Text("Sleep quality (1–5)", style = MaterialTheme.typography.labelLarge)

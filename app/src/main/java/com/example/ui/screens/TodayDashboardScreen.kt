@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -52,8 +53,8 @@ import com.example.domain.analytics.CycleAnalyticsEngine
 import com.example.domain.model.CyclePhase
 import com.example.ui.components.BloomCard
 import com.example.ui.components.PrivacyBadgePill
+import com.example.ui.theme.heroBannerColors
 import com.example.ui.viewmodel.BloomUiState
-import com.example.util.CycleDate
 
 @Composable
 fun TodayDashboardScreen(
@@ -63,11 +64,13 @@ fun TodayDashboardScreen(
   onOpenCalendar: () -> Unit,
   onOpenInsights: () -> Unit
 ) {
-  val today = CycleDate.today()
+  val today = uiState.currentDate
   val todayEntry = uiState.entriesByDate[today]
   val snapshot = uiState.analytics
   val profile = uiState.profile
   val greeting = if (!profile?.name.isNullOrBlank()) "Hello, ${profile!!.name}" else "Your Today"
+  val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+  val heroColors = heroBannerColors(isDarkTheme)
 
   Box(
     modifier = Modifier.fillMaxSize(),
@@ -112,15 +115,7 @@ fun TodayDashboardScreen(
           Box(
             modifier = Modifier
               .fillMaxWidth()
-              .background(
-                Brush.linearGradient(
-                  listOf(
-                    MaterialTheme.colorScheme.primary,
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
-                  )
-                )
-              )
+              .background(Brush.linearGradient(heroColors.gradientStops))
               .padding(20.dp)
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -137,24 +132,24 @@ fun TodayDashboardScreen(
                       "Start your cycle log"
                     },
                     style = MaterialTheme.typography.displaySmall,
-                    color = MaterialTheme.colorScheme.onPrimary
+                    color = heroColors.onHero
                   )
                   Spacer(modifier = Modifier.height(4.dp))
                   Text(
                     text = snapshot.currentPhase.label,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.92f)
+                    color = heroColors.onHero
                   )
                   Text(
                     text = snapshot.currentPhase.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.82f)
+                    color = heroColors.onHero.copy(alpha = 0.94f)
                   )
                 }
 
                 Surface(
                   shape = RoundedCornerShape(16.dp),
-                  color = Color.White.copy(alpha = 0.2f)
+                  color = heroColors.badgeContainer
                 ) {
                   Column(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -171,12 +166,12 @@ fun TodayDashboardScreen(
                       } else "—",
                       style = MaterialTheme.typography.headlineSmall,
                       fontWeight = FontWeight.Bold,
-                      color = Color.White
+                      color = heroColors.onBadge
                     )
                     Text(
                       text = if (pred?.isOverdue == true) "Past est." else "Est. next",
                       style = MaterialTheme.typography.labelSmall,
-                      color = Color.White.copy(alpha = 0.9f)
+                      color = heroColors.onBadge
                     )
                   }
                 }
@@ -189,8 +184,8 @@ fun TodayDashboardScreen(
                 Button(
                   onClick = onOpenTodayLog,
                   colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = MaterialTheme.colorScheme.primary
+                    containerColor = heroColors.primaryButtonContainer,
+                    contentColor = heroColors.primaryButtonContent
                   ),
                   modifier = Modifier.weight(1f).testTag("dashboard_log_today_btn")
                 ) {
@@ -201,8 +196,8 @@ fun TodayDashboardScreen(
 
                 OutlinedButton(
                   onClick = onQuickTogglePeriodToday,
-                  colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                  border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.65f)),
+                  colors = ButtonDefaults.outlinedButtonColors(contentColor = heroColors.onHero),
+                  border = androidx.compose.foundation.BorderStroke(1.dp, heroColors.outlinedButtonBorder),
                   modifier = Modifier.testTag("dashboard_quick_period_btn")
                 ) {
                   Icon(Icons.Filled.WaterDrop, contentDescription = null, modifier = Modifier.size(16.dp))

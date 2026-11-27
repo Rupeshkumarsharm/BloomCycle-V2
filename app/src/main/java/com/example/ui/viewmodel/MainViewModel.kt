@@ -15,25 +15,33 @@ import com.example.data.PreferencesStore
 import com.example.data.excel.ExcelXlsxEngine
 import com.example.data.excel.ParsedWorkbookPreview
 import com.example.domain.analytics.CycleAnalyticsEngine
+import com.example.domain.model.ActivityLevel
 import com.example.domain.model.AnalyticsSnapshot
 import com.example.domain.model.AnalyticsWindow
 import com.example.domain.model.CustomOption
 import com.example.domain.model.CustomOptionType
 import com.example.domain.model.DailyEntry
 import com.example.domain.model.FlowLevel
+import com.example.domain.model.MoodSwingLevel
 import com.example.domain.model.UserProfile
 import com.example.util.CycleDate
 import com.example.util.PinSecurity
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.ceil
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -91,6 +99,7 @@ data class BloomUiState(
   val entries: List<DailyEntry> = emptyList(),
   val entriesByDate: Map<CycleDate, DailyEntry> = emptyMap(),
   val customOptions: List<CustomOption> = emptyList(),
+  val currentDate: CycleDate = CycleDate.today(),
   val selectedDate: CycleDate = CycleDate.today(),
   val analyticsWindow: AnalyticsWindow = AnalyticsWindow.ALL,
   val analytics: AnalyticsSnapshot = AnalyticsSnapshot.Empty,
@@ -102,11 +111,23 @@ data class BloomUiState(
 
 class MainViewModel(
   private val repository: BloomRepository,
-  private val clock: SecurityClock = SystemSecurityClock
+  private val clock: SecurityClock = SystemSecurityClock,
+  private val currentDateProvider: () -> CycleDate = { CycleDate.today() },
+  private val analyticsDispatcher: CoroutineDispatcher = Dispatchers.Default,
+  private val analyticsCalculator: (
+    profile: UserProfile?,
+    entries: List<DailyEntry>,
+    showFertileWindow: Boolean,
+    today: CycleDate,
+    window: AnalyticsWindow
+  ) -> AnalyticsSnapshot = CycleAnalyticsEngine::buildAnalyticsSnapshot
 ) : ViewModel() {
 
+  internal val dateRefreshInvocations = AtomicInteger(0)
+
   private val authMutex = Mutex()
-  private val selectedDateFlow = MutableStateFlow(CycleDate.today())
+  private val currentDateFlow = MutableStateFlow(currentDateProvider())
+  private val selectedDateFlow = MutableStateFlow(currentDateFlow.value)
   private val analyticsWindowFlow = MutableStateFlow(AnalyticsWindow.ALL)
   private val pinUnlockedThisSession = MutableStateFlow(false)
   private val pinErrorFlow = MutableStateFlow<String?>(null)
@@ -130,11 +151,53 @@ class MainViewModel(
   @Volatile
   private var pendingSafAction: PendingSafAction? = null
 
+  private data class IndexedEntries(
+    val entries: List<DailyEntry>,
+    val byDate: Map<CycleDate, DailyEntry>
+  )
+
+  private data class AnalyticsProfileKey(
+    val dob: CycleDate?,
+    val defaultCycleLength: Int
+  )
+
+  private data class AnalyticsEntryKey(
+    val date: CycleDate,
+    val isPeriod: Boolean,
+    val spotting: Boolean,
+    val isPeriodStartOverride: Boolean,
+    val isPeriodEndOverride: Boolean,
+    val crampScore: Int,
+    val moods: List<String>,
+    val moodSwingLevel: MoodSwingLevel,
+    val symptoms: List<String>,
+    val sleepDurationHours: Float?,
+    val energyLevel: Int?,
+    val stressLevel: Int?,
+    val activityLevel: ActivityLevel,
+    val exerciseMinutes: Int?
+  )
+
+  private data class AnalyticsInputsKey(
+    val profileKey: AnalyticsProfileKey?,
+    val entryKeys: List<AnalyticsEntryKey>,
+    val showFertileWindow: Boolean,
+    val today: CycleDate,
+    val window: AnalyticsWindow
+  )
+
+  private data class AnalyticsRequest(
+    val key: AnalyticsInputsKey,
+    val profile: UserProfile?,
+    val entries: List<DailyEntry>
+  )
+
   private data class CoreDataBundle(
     val profile: UserProfile?,
-    val entries: List<DailyEntry>,
+    val indexedEntries: IndexedEntries,
     val customOptions: List<CustomOption>,
     val preferences: AppPreferences,
+    val currentDate: CycleDate,
     val analyticsWindow: AnalyticsWindow,
     val analytics: AnalyticsSnapshot
   )
@@ -147,29 +210,82 @@ class MainViewModel(
     val hasPendingSafAction: Boolean
   )
 
-  private val coreBundleFlow = combine(
+  private fun DailyEntry.toAnalyticsKey(): AnalyticsEntryKey = AnalyticsEntryKey(
+    date = date,
+    isPeriod = isPeriod,
+    spotting = spotting,
+    isPeriodStartOverride = isPeriodStartOverride,
+    isPeriodEndOverride = isPeriodEndOverride,
+    crampScore = crampScore,
+    moods = moods,
+    moodSwingLevel = moodSwingLevel,
+    symptoms = symptoms,
+    sleepDurationHours = sleepDurationHours,
+    energyLevel = energyLevel,
+    stressLevel = stressLevel,
+    activityLevel = activityLevel,
+    exerciseMinutes = exerciseMinutes
+  )
+
+  private val indexedEntriesFlow: Flow<IndexedEntries> = repository.entriesFlow
+    .distinctUntilChanged()
+    .map { entries ->
+      IndexedEntries(
+        entries = entries,
+        byDate = entries.associateBy { it.date }
+      )
+    }
+    .flowOn(analyticsDispatcher)
+
+  private val analyticsSnapshotFlow: Flow<AnalyticsSnapshot> = combine(
     repository.profileFlow,
     repository.entriesFlow,
-    repository.customOptionsFlow,
-    repository.preferencesFlow,
+    repository.preferencesFlow.map { it.showFertileWindow }.distinctUntilChanged(),
+    currentDateFlow,
     analyticsWindowFlow
-  ) { profile, entries, customOptions, prefs, window ->
-    val snapshot = CycleAnalyticsEngine.buildAnalyticsSnapshot(
-      profile = profile,
-      entries = entries,
-      showFertileWindow = prefs.showFertileWindow,
-      today = CycleDate.today(),
+  ) { profile, entries, showFertileWindow, today, window ->
+    val key = AnalyticsInputsKey(
+      profileKey = profile?.let { AnalyticsProfileKey(it.dob, it.defaultCycleLength) },
+      entryKeys = entries.map { it.toAnalyticsKey() },
+      showFertileWindow = showFertileWindow,
+      today = today,
       window = window
     )
+    AnalyticsRequest(key = key, profile = profile, entries = entries)
+  }
+    .distinctUntilChanged { old, new -> old.key == new.key }
+    .conflate()
+    .map { req ->
+      analyticsCalculator(
+        req.profile,
+        req.entries,
+        req.key.showFertileWindow,
+        req.key.today,
+        req.key.window
+      )
+    }
+    .flowOn(analyticsDispatcher)
+
+  private val coreBundleFlow = combine(
+    repository.profileFlow,
+    indexedEntriesFlow,
+    repository.customOptionsFlow,
+    repository.preferencesFlow,
+    currentDateFlow,
+    analyticsWindowFlow,
+    analyticsSnapshotFlow
+  ) { values ->
+    @Suppress("UNCHECKED_CAST")
     CoreDataBundle(
-      profile = profile,
-      entries = entries,
-      customOptions = customOptions,
-      preferences = prefs,
-      analyticsWindow = window,
-      analytics = snapshot
+      profile = values[0] as UserProfile?,
+      indexedEntries = values[1] as IndexedEntries,
+      customOptions = values[2] as List<CustomOption>,
+      preferences = values[3] as AppPreferences,
+      currentDate = values[4] as CycleDate,
+      analyticsWindow = values[5] as AnalyticsWindow,
+      analytics = values[6] as AnalyticsSnapshot
     )
-  }.flowOn(Dispatchers.Default)
+  }
 
   private val securityOverlayFlow = combine(
     pinUnlockedThisSession,
@@ -215,9 +331,10 @@ class MainViewModel(
       pinLockoutRemainingSeconds = security.lockoutRemainingSeconds,
       isVerifyingPin = security.isVerifyingPin,
       hasPendingBackupActionAfterUnlock = locked && security.hasPendingSafAction,
-      entries = bundle.entries,
-      entriesByDate = bundle.entries.associateBy { it.date },
+      entries = bundle.indexedEntries.entries,
+      entriesByDate = bundle.indexedEntries.byDate,
       customOptions = bundle.customOptions,
+      currentDate = bundle.currentDate,
       selectedDate = selectedDate,
       analyticsWindow = bundle.analyticsWindow,
       analytics = bundle.analytics,
@@ -229,7 +346,10 @@ class MainViewModel(
   }.stateIn(
     scope = viewModelScope,
     started = SharingStarted.WhileSubscribed(5000),
-    initialValue = BloomUiState()
+    initialValue = BloomUiState(
+      currentDate = currentDateFlow.value,
+      selectedDate = selectedDateFlow.value
+    )
   )
 
   init {
@@ -465,6 +585,20 @@ class MainViewModel(
     }
   }
 
+  fun refreshCurrentDate(): Boolean {
+    dateRefreshInvocations.incrementAndGet()
+    val actualToday = currentDateProvider()
+    val previousToday = currentDateFlow.value
+    if (actualToday != previousToday) {
+      currentDateFlow.value = actualToday
+      if (selectedDateFlow.value == previousToday) {
+        selectedDateFlow.value = actualToday
+      }
+      return true
+    }
+    return false
+  }
+
   fun selectDate(date: CycleDate) {
     selectedDateFlow.value = date
   }
@@ -484,7 +618,8 @@ class MainViewModel(
   fun quickTogglePeriodToday() {
     viewModelScope.launch {
       if (!isAuthenticatedSession()) return@launch
-      val today = CycleDate.today()
+      refreshCurrentDate()
+      val today = currentDateFlow.value
       val currentEntries = repository.entriesFlow.first()
       val existing = currentEntries.firstOrNull { it.date == today } ?: DailyEntry(date = today)
       val nextIsPeriod = !existing.isPeriod
@@ -599,13 +734,14 @@ class MainViewModel(
     val prefs = repository.preferencesFlow.first()
     val profile = repository.profileFlow.first()
     val entries = repository.entriesFlow.first()
-    val snapshot = withContext(Dispatchers.Default) {
-      CycleAnalyticsEngine.buildAnalyticsSnapshot(
-        profile = profile,
-        entries = entries,
-        showFertileWindow = prefs.showFertileWindow,
-        today = CycleDate.today(),
-        window = analyticsWindowFlow.value
+    refreshCurrentDate()
+    val snapshot = withContext(analyticsDispatcher) {
+      analyticsCalculator(
+        profile,
+        entries,
+        prefs.showFertileWindow,
+        currentDateFlow.value,
+        analyticsWindowFlow.value
       )
     }
 
@@ -708,7 +844,9 @@ class MainViewModel(
         pinLockoutSecondsFlow.value = 0
         pinErrorFlow.value = null
         pinUnlockedThisSession.value = false
-        selectedDateFlow.value = CycleDate.today()
+        val today = currentDateProvider()
+        currentDateFlow.value = today
+        selectedDateFlow.value = today
       }
     }
   }

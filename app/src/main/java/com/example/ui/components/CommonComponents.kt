@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -44,6 +47,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -132,7 +140,8 @@ fun CycleDatePickerDialog(
   if (selectedDay > maxDays) selectedDay = maxDays
 
   val candidate = CycleDate(selectedYear, selectedMonth, selectedDay)
-  val isAllowed = maxDate == null || candidate <= maxDate
+  val limitDate = maxDate
+  val isAllowed = limitDate == null || candidate <= limitDate
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -143,7 +152,10 @@ fun CycleDatePickerDialog(
         verticalAlignment = Alignment.CenterVertically
       ) {
         Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        TextButton(onClick = { showYearGrid = !showYearGrid }) {
+        TextButton(
+          onClick = { showYearGrid = !showYearGrid },
+          modifier = Modifier.testTag("date_picker_year_toggle")
+        ) {
           Text(if (showYearGrid) "Calendar" else "$selectedYear")
         }
       }
@@ -158,28 +170,45 @@ fun CycleDatePickerDialog(
           verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
           items(years) { yr ->
-            val selected = yr == selectedYear
+            val isYearSelected = yr == selectedYear
             Surface(
               modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable {
+                .clickable(
+                  role = Role.Button,
+                  onClickLabel = "Select year $yr"
+                ) {
                   selectedYear = yr
                   showYearGrid = false
+                }
+                .semantics {
+                  selected = isYearSelected
                 },
-              color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+              color = if (isYearSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
             ) {
-              Text(
-                text = yr.toString(),
-                modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-              )
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.CenterStart
+              ) {
+                Text(
+                  text = yr.toString(),
+                  style = MaterialTheme.typography.titleMedium,
+                  color = if (isYearSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                )
+              }
             }
           }
         }
       } else {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -195,7 +224,8 @@ fun CycleDatePickerDialog(
                 } else {
                   selectedMonth--
                 }
-              }
+              },
+              modifier = Modifier.testTag("date_picker_prev_month")
             ) {
               Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous month")
             }
@@ -213,7 +243,8 @@ fun CycleDatePickerDialog(
                 } else {
                   selectedMonth++
                 }
-              }
+              },
+              modifier = Modifier.testTag("date_picker_next_month")
             ) {
               Icon(Icons.Filled.ChevronRight, contentDescription = "Next month")
             }
@@ -243,45 +274,64 @@ fun CycleDatePickerDialog(
             Row(modifier = Modifier.fillMaxWidth()) {
               week.forEach { d ->
                 if (d == null) {
-                  Spacer(modifier = Modifier.weight(1f).height(38.dp))
+                  Spacer(modifier = Modifier.weight(1f).height(48.dp))
                 } else {
                   val cellDate = CycleDate(selectedYear, selectedMonth, d)
-                  val disabled = maxDate != null && cellDate > maxDate
+                  val disabled = limitDate != null && cellDate > limitDate
                   val isSel = d == selectedDay
                   Box(
                     modifier = Modifier
                       .weight(1f)
-                      .height(38.dp)
-                      .padding(2.dp)
-                      .clip(CircleShape)
-                      .background(
-                        when {
-                          isSel -> MaterialTheme.colorScheme.primary
-                          else -> Color.Transparent
+                      .height(48.dp)
+                      .clickable(
+                        enabled = !disabled,
+                        role = Role.Button,
+                        onClickLabel = "Select ${cellDate.mediumLabel()}"
+                      ) { selectedDay = d }
+                      .semantics(mergeDescendants = true) {
+                        contentDescription = buildString {
+                          append(cellDate.mediumLabel())
+                          if (isSel) append(", selected")
+                          if (disabled) append(", unavailable")
                         }
-                      )
-                      .clickable(enabled = !disabled) { selectedDay = d },
+                        selected = isSel
+                      }
+                      .testTag("date_picker_day_$d"),
                     contentAlignment = Alignment.Center
                   ) {
-                    Text(
-                      text = d.toString(),
-                      style = MaterialTheme.typography.bodyMedium,
-                      fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
-                      color = when {
-                        isSel -> MaterialTheme.colorScheme.onPrimary
-                        disabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                        else -> MaterialTheme.colorScheme.onSurface
-                      }
-                    )
+                    Box(
+                      modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(
+                          when {
+                            isSel -> MaterialTheme.colorScheme.primary
+                            else -> Color.Transparent
+                          }
+                        ),
+                      contentAlignment = Alignment.Center
+                    ) {
+                      Text(
+                        text = d.toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                          isSel -> MaterialTheme.colorScheme.onPrimary
+                          disabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                          else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.clearAndSetSemantics {}
+                      )
+                    }
                   }
                 }
               }
             }
           }
 
-          if (!isAllowed && maxDate != null) {
+          if (limitDate != null && candidate > limitDate) {
             Text(
-              text = "Please choose a date on or before ${maxDate.mediumLabel()}.",
+              text = "Please choose a date on or before ${limitDate.mediumLabel()}.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.error
             )

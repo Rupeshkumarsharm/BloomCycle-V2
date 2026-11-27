@@ -66,7 +66,6 @@ import com.example.ui.screens.YouSettingsScreen
 import com.example.ui.theme.BloomCycleTheme
 import com.example.ui.viewmodel.BloomUiState
 import com.example.ui.viewmodel.MainViewModel
-import com.example.util.CycleDate
 
 private const val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -156,7 +155,7 @@ fun BloomCycleApp(viewModel: MainViewModel) {
         uiState = uiState,
         viewModel = viewModel,
         onLaunchExport = {
-          val filename = "BloomCycle_Backup_${CycleDate.today().toIsoString()}.xlsx"
+          val filename = "BloomCycle_Backup_${uiState.currentDate.toIsoString()}.xlsx"
           viewModel.onLaunchingSafPicker()
           exportLauncher.launch(filename)
         },
@@ -334,7 +333,8 @@ private fun MainAuthenticatedShell(
               uiState = uiState,
               onQuickTogglePeriodToday = viewModel::quickTogglePeriodToday,
               onOpenTodayLog = {
-                viewModel.selectDate(CycleDate.today())
+                viewModel.refreshCurrentDate()
+                viewModel.selectDate(uiState.currentDate)
                 navigateTab(BottomNavDestination.LOG)
               },
               onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) },
