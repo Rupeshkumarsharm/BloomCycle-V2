@@ -398,9 +398,13 @@ class Wave2SecurityTest {
     assertFalse("READ_EXTERNAL_STORAGE must NOT be requested", "android.permission.READ_EXTERNAL_STORAGE" in permissions)
     assertFalse("WRITE_EXTERNAL_STORAGE must NOT be requested", "android.permission.WRITE_EXTERNAL_STORAGE" in permissions)
     assertFalse("READ_MEDIA_IMAGES must NOT be requested", "android.permission.READ_MEDIA_IMAGES" in permissions)
+    assertFalse("SCHEDULE_EXACT_ALARM must NOT be requested", "android.permission.SCHEDULE_EXACT_ALARM" in permissions)
+    assertFalse("USE_EXACT_ALARM must NOT be requested", "android.permission.USE_EXACT_ALARM" in permissions)
     val allowedInstallTimePermissions = setOf(
       "android.permission.USE_BIOMETRIC",
-      "android.permission.USE_FINGERPRINT"
+      "android.permission.USE_FINGERPRINT",
+      "android.permission.POST_NOTIFICATIONS",
+      "android.permission.RECEIVE_BOOT_COMPLETED"
     )
     assertTrue(
       "Unexpected dangerous/network permissions found: $permissions",

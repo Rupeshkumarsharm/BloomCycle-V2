@@ -168,6 +168,48 @@ class BloomRepository(
     preferencesStore.setDarkThemePreference(mode)
   }
 
+  suspend fun setHideSensitiveInfo(hide: Boolean) {
+    preferencesStore.setHideSensitiveInfo(hide)
+  }
+
+  suspend fun setLanguageLabel(language: String) {
+    preferencesStore.setLanguageLabel(language)
+  }
+
+  suspend fun setUnitSystem(unitSystem: String) {
+    preferencesStore.setUnitSystem(unitSystem)
+  }
+
+  suspend fun updateExtendedProfile(
+    heightCm: Int? = null,
+    clearHeight: Boolean = false,
+    weightKg: Int? = null,
+    clearWeight: Boolean = false,
+    bodyFatEstimate: String? = null,
+    bloodGroup: String? = null,
+    lifestyle: String? = null,
+    healthGoal: String? = null
+  ) {
+    preferencesStore.updateExtendedProfile(
+      heightCm = heightCm,
+      clearHeight = clearHeight,
+      weightKg = weightKg,
+      clearWeight = clearWeight,
+      bodyFatEstimate = bodyFatEstimate,
+      bloodGroup = bloodGroup,
+      lifestyle = lifestyle,
+      healthGoal = healthGoal
+    )
+  }
+
+  suspend fun setProfileAvatar(localPath: String, persistedUri: String) {
+    preferencesStore.setProfileAvatar(localPath, persistedUri)
+  }
+
+  suspend fun updateReminderPreferences(transform: (AppPreferences) -> AppPreferences) {
+    preferencesStore.updateReminderPreferences(transform)
+  }
+
   suspend fun setPin(pin: String) {
     preferencesStore.setPin(pin)
   }

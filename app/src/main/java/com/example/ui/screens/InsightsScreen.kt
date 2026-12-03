@@ -1,13 +1,16 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,586 +18,501 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.analytics.CycleAnalyticsEngine
 import com.example.domain.model.AnalyticsSnapshot
 import com.example.domain.model.AnalyticsWindow
-import com.example.ui.components.BloomCard
+import com.example.domain.model.CyclePhase
+import com.example.ui.components.BloomBrandHeader
+import com.example.ui.components.BloomDonutChart
+import com.example.ui.components.BloomProgressBar
+import com.example.ui.components.BloomSectionHeading
+import com.example.ui.components.BloomSegmentedControl
+import com.example.ui.components.BloomSmoothAreaChart
+import com.example.ui.components.BloomSurfaceCard
+import com.example.ui.components.BloomSurfaceTier
+import com.example.ui.components.BotanicalDecorativeLayer
+import com.example.ui.components.BotanicalMotif
+import com.example.ui.components.BotanicalPlacement
+import com.example.ui.components.BotanicalPresets
 import com.example.ui.components.CrampByCycleDayChart
 import com.example.ui.components.CycleLengthTrendChart
-import com.example.ui.components.FrequencyBarRow
+import com.example.ui.components.DiscreetCopy
+import com.example.ui.theme.BloomTheme
+import com.example.ui.theme.PhaseFollicular
+import com.example.ui.theme.PhaseLuteal
+import com.example.ui.theme.PhaseMenstrual
+import com.example.ui.theme.PhaseOvulation
+import com.example.ui.theme.PlayfairDisplayFontFamily
+import com.example.ui.theme.phaseColorsFor
 import com.example.ui.viewmodel.BloomUiState
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class InsightsRangeTab(val label: String, val maxCycles: Int?, val window: AnalyticsWindow) {
+  THIS_CYCLE("This Cycle", 1, AnalyticsWindow.LAST_6),
+  THREE_CYCLES("3 Cycles", 3, AnalyticsWindow.LAST_6),
+  SIX_CYCLES("6 Cycles", 6, AnalyticsWindow.LAST_6),
+  TWELVE_CYCLES("12 Cycles", 12, AnalyticsWindow.LAST_12)
+}
+
+/**
+ * Screen 11: BloomCycle Insights & Analytics Dashboard.
+ * Matches `11_BloomCycle_Insights_Dashboard.webp` while preserving all deep-dive analytics
+ * (CycleLengthTrendChart, CrampByCycleDayChart, Cross-Factor Patterns, Age Trends, and Anomalies).
+ */
 @Composable
 fun InsightsScreen(
   uiState: BloomUiState,
-  onSelectWindow: (AnalyticsWindow) -> Unit
+  onSelectWindow: (AnalyticsWindow) -> Unit,
+  onOpenReminders: () -> Unit = {},
+  onOpenMenu: () -> Unit = {}
 ) {
   val snapshot = uiState.analytics
-  var selectedTab by remember { mutableIntStateOf(0) }
-  val tabs = listOf("Cycles", "Symptoms & Mood", "Patterns", "Age & Alerts")
+  val hideSensitive = uiState.preferences.hideSensitiveInfo
+  val colors = BloomTheme.colors
+  val typography = BloomTheme.typography
+
+  var selectedRange by remember(uiState.analyticsWindow) {
+    mutableStateOf(
+      when (uiState.analyticsWindow) {
+        AnalyticsWindow.LAST_6 -> InsightsRangeTab.SIX_CYCLES
+        AnalyticsWindow.LAST_12 -> InsightsRangeTab.TWELVE_CYCLES
+        AnalyticsWindow.ALL -> InsightsRangeTab.TWELVE_CYCLES
+      }
+    )
+  }
+  var showDeepDive by remember { mutableStateOf(false) }
+
+  val filteredCycles = remember(snapshot.cycles, selectedRange) {
+    val max = selectedRange.maxCycles
+    if (max != null && snapshot.cycles.size > max) snapshot.cycles.takeLast(max) else snapshot.cycles
+  }
+  val completedTrend = remember(filteredCycles) {
+    filteredCycles.filter { it.cycleLengthDays != null }
+  }
 
   Box(
-    modifier = Modifier.fillMaxSize(),
+    modifier = Modifier
+      .fillMaxSize()
+      .background(colors.rootBackground)
+      .testTag("screen_insights"),
     contentAlignment = Alignment.TopCenter
   ) {
-    Column(
+    BotanicalDecorativeLayer(placements = BotanicalPresets.HeaderCornerAccent)
+
+    LazyColumn(
       modifier = Modifier
-        .widthIn(max = 780.dp)
-        .fillMaxSize()
+        .widthIn(max = 720.dp)
+        .fillMaxSize(),
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-      Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text("Personal Insights", style = MaterialTheme.typography.headlineMedium)
-        Text(
-          text = "Past → Patterns → Future • Computed locally from your data",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          AnalyticsWindow.entries.forEach { window ->
-            FilterChip(
-              selected = uiState.analyticsWindow == window,
-              onClick = { onSelectWindow(window) },
-              label = { Text(window.label) },
-              modifier = Modifier.testTag("window_${window.name.lowercase()}")
-            )
-          }
-        }
-      }
-
-      ScrollableTabRow(
-        selectedTabIndex = selectedTab,
-        containerColor = MaterialTheme.colorScheme.background,
-        edgePadding = 16.dp
-      ) {
-        tabs.forEachIndexed { idx, title ->
-          Tab(
-            selected = selectedTab == idx,
-            onClick = { selectedTab = idx },
-            text = { Text(title) },
-            modifier = Modifier.testTag("insights_tab_$idx")
-          )
-        }
-      }
-
-      LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-      ) {
-        when (selectedTab) {
-          0 -> {
-            item { CycleOverviewMetricsCard(snapshot) }
-            item {
-              BloomCard {
-                Text("Cycle length history", style = MaterialTheme.typography.titleMedium)
-                Text(
-                  text = "Tap any cycle point to inspect start date and period duration",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                CycleLengthTrendChart(
-                  cycles = snapshot.cycles,
-                  averageLength = snapshot.averageCycleLength
-                )
-              }
-            }
-            item { PredictionDetailsCard(snapshot, uiState.preferences.showFertileWindow) }
-          }
-
-          1 -> {
-            item {
-              BloomCard {
-                Text("Cramp intensity by cycle day", style = MaterialTheme.typography.titleMedium)
-                Text(
-                  text = "Average cramp score (0–5) across logged cycle days",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                CrampByCycleDayChart(crampByDay = snapshot.crampByCycleDay)
-              }
-            }
-            item { SymptomAnalyticsCard(snapshot) }
-            item { MoodAnalyticsCard(snapshot) }
-          }
-
-          2 -> {
-            item { PersonalInsightsEngineSection(snapshot) }
-            item { CrossFactorSection(snapshot) }
-          }
-
-          else -> {
-            item { AgeTrendsSection(snapshot) }
-            item { AnomalyDetectionSection(snapshot) }
-          }
-        }
-
-        item {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Icon(
-              Icons.Filled.Info,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.size(16.dp)
-            )
-            Text(
-              text = "All summaries are personal observations from your logged entries, not medical diagnoses.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun CycleOverviewMetricsCard(snapshot: AnalyticsSnapshot) {
-  BloomCard {
-    Text("Cycle & period statistics", style = MaterialTheme.typography.titleMedium)
-    if (snapshot.totalCyclesCount > 0) {
-      val countCaption = if (snapshot.selectedWindow != AnalyticsWindow.ALL) {
-        "Showing ${snapshot.windowedCyclesCount} of ${snapshot.totalCyclesCount} logged cycle(s) (${snapshot.selectedWindow.label})"
-      } else {
-        "${snapshot.totalCyclesCount} logged cycle(s) total"
-      }
-      Text(
-        text = countCaption,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    }
-    Spacer(modifier = Modifier.height(10.dp))
-
-    if (snapshot.totalCyclesCount == 0) {
-      Text(
-        text = "No cycles derived yet. Log period days in Calendar or Log to unlock descriptive cycle statistics.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-      return@BloomCard
-    }
-
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      StatCell(
-        label = "Average cycle",
-        value = snapshot.averageCycleLength?.let { "${CycleAnalyticsEngine.format1(it)}d" } ?: "—",
-        modifier = Modifier.weight(1f)
-      )
-      StatCell(
-        label = "Median cycle",
-        value = snapshot.medianCycleLength?.let { "${CycleAnalyticsEngine.format1(it)}d" } ?: "—",
-        modifier = Modifier.weight(1f)
-      )
-      StatCell(
-        label = "Variability",
-        value = snapshot.cycleVariabilityDays?.let { "±${CycleAnalyticsEngine.format1(it)}d" } ?: "—",
-        modifier = Modifier.weight(1f)
-      )
-    }
-
-    Spacer(modifier = Modifier.height(12.dp))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-      StatCell(
-        label = "Shortest / Longest",
-        value = if (snapshot.shortestCycleLength != null && snapshot.longestCycleLength != null) {
-          "${snapshot.shortestCycleLength}–${snapshot.longestCycleLength}d"
-        } else "—",
-        modifier = Modifier.weight(1f)
-      )
-      StatCell(
-        label = "Avg period",
-        value = snapshot.averagePeriodDuration?.let { "${CycleAnalyticsEngine.format1(it)}d" } ?: "—",
-        modifier = Modifier.weight(1f)
-      )
-      StatCell(
-        label = "Period range",
-        value = if (snapshot.shortestPeriodDuration != null && snapshot.longestPeriodDuration != null) {
-          "${snapshot.shortestPeriodDuration}–${snapshot.longestPeriodDuration}d"
-        } else "—",
-        modifier = Modifier.weight(1f)
-      )
-    }
-
-    if (snapshot.variabilityTrendNote != null) {
-      Spacer(modifier = Modifier.height(12.dp))
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-      ) {
-        Text(
-          text = snapshot.variabilityTrendNote,
-          modifier = Modifier.fillMaxWidth().padding(12.dp),
-          style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onPrimaryContainer
+      item {
+        BloomBrandHeader(
+          onMenuClick = onOpenMenu,
+          onNotificationClick = onOpenReminders,
+          showNotificationDot = uiState.preferences.masterNotificationsEnabled
         )
       }
-    }
-  }
-}
 
-@Composable
-private fun StatCell(label: String, value: String, modifier: Modifier = Modifier) {
-  Surface(
-    modifier = modifier,
-    shape = RoundedCornerShape(14.dp),
-    color = MaterialTheme.colorScheme.surface
-  ) {
-    Column(modifier = Modifier.padding(10.dp)) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-      Spacer(modifier = Modifier.height(3.dp))
-      Text(
-        text = value,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold
-      )
-    }
-  }
-}
+      item {
+        BloomSectionHeading(
+          title = "Insights & Analytics",
+          subtitle = "Local patterns computed strictly on your device"
+        )
+      }
 
-@Composable
-private fun PredictionDetailsCard(snapshot: AnalyticsSnapshot, showFertile: Boolean) {
-  val pred = snapshot.prediction
-  BloomCard {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-      Text("Prediction Engine (Estimated)", style = MaterialTheme.typography.titleMedium)
-    }
-    Spacer(modifier = Modifier.height(8.dp))
-    if (pred == null) {
-      Text(
-        text = "Log at least one period to generate estimated cycle windows.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    } else {
-      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-          text = if (pred.isOverdue) {
-            "Estimated period passed ${pred.daysOverdue} day(s) ago (est. ${pred.nextPeriodStart.mediumLabel()})"
-          } else {
-            "Estimated next period: ${pred.nextPeriodStart.mediumLabel()}"
+      // 4-pill time window selector
+      item {
+        BloomSegmentedControl(
+          options = InsightsRangeTab.entries,
+          selectedOption = selectedRange,
+          labelFor = { it.label },
+          onSelect = { tab ->
+            selectedRange = tab
+            onSelectWindow(tab.window)
           },
-          style = MaterialTheme.typography.titleSmall,
-          color = MaterialTheme.colorScheme.primary
+          testTagPrefix = "insights_range"
         )
-        Text(
-          text = "Approximate cycle window: ${pred.nextPeriodWindowStart.shortLabel()} – ${pred.nextPeriodWindowEnd.shortLabel()}",
-          style = MaterialTheme.typography.bodyMedium
-        )
-        if (showFertile && pred.fertileWindowStart != null && pred.fertileWindowEnd != null) {
+      }
+
+      // 4-column Cycle Overview Metric Strip
+      item {
+        val lastLen = snapshot.cycles.lastOrNull { it.cycleLengthDays != null }?.cycleLengthDays
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          CompactInsightMetric(
+            label = "Cycle Length",
+            value = snapshot.averageCycleLength?.let { "${it.roundToInt()}d" }
+              ?: "${uiState.profile?.defaultCycleLength ?: 28}d",
+            modifier = Modifier.weight(1f)
+          )
+          CompactInsightMetric(
+            label = if (hideSensitive) "Active Days" else "Period",
+            value = snapshot.averagePeriodDuration?.let { "${it.roundToInt()}d" } ?: "—",
+            modifier = Modifier.weight(1f)
+          )
+          CompactInsightMetric(
+            label = "Last Cycle",
+            value = lastLen?.let { "${it}d" } ?: "—",
+            modifier = Modifier.weight(1f)
+          )
+          CompactInsightMetric(
+            label = if (hideSensitive) "Next Est." else "Next Period",
+            value = snapshot.prediction?.nextPeriodStart?.shortLabel() ?: "—",
+            modifier = Modifier.weight(1f)
+          )
+        }
+      }
+
+      // Cycle Trend Smooth Area-Line Chart Card
+      item {
+        BloomSurfaceCard(tier = BloomSurfaceTier.WHITE) {
           Text(
-            text = "Estimated fertile window: ${pred.fertileWindowStart.shortLabel()} – ${pred.fertileWindowEnd.shortLabel()} (Est. ovulation ${pred.estimatedOvulationDay?.shortLabel()})",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.secondary
+            text = "Cycle Trend",
+            style = typography.headlineSmall.copy(fontFamily = PlayfairDisplayFontFamily),
+            color = colors.textHeadline
           )
-        }
-        Text(
-          text = "${pred.confidenceNote}. All dates are estimated, not guaranteed.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun SymptomAnalyticsCard(snapshot: AnalyticsSnapshot) {
-  BloomCard {
-    Text("Recurring physical symptoms", style = MaterialTheme.typography.titleMedium)
-    Spacer(modifier = Modifier.height(10.dp))
-    if (snapshot.symptomFrequencies.isEmpty()) {
-      Text(
-        text = "No physical symptoms logged yet. Track headaches, bloating, fatigue, or custom symptoms to spot patterns.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    } else {
-      val maxLogs = snapshot.symptomFrequencies.maxOf { it.totalLogs }.coerceAtLeast(1)
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        snapshot.symptomFrequencies.take(8).forEach { stat ->
-          val subtitle = if (stat.cycleCount > 0) {
-            "${stat.cycleCount} of ${stat.totalCyclesEvaluated} cycle(s) • ${stat.primaryTimingSummary}"
+          Text(
+            text = if (completedTrend.isNotEmpty()) {
+              "Tap a point to inspect cycle length across recent cycles"
+            } else {
+              "Log 2+ period starts to chart your cycle length trend"
+            },
+            style = typography.bodySmall,
+            color = colors.textMuted
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          if (completedTrend.isNotEmpty()) {
+            BloomSmoothAreaChart(
+              labels = completedTrend.map { it.startDate.shortLabel() },
+              values = completedTrend.map { (it.cycleLengthDays ?: 28).toFloat() },
+              unitSuffix = " days",
+              chartHeight = 148.dp
+            )
           } else {
-            stat.primaryTimingSummary
-          }
-          FrequencyBarRow(
-            label = stat.symptom,
-            subtitle = subtitle,
-            fraction = stat.totalLogs.toFloat() / maxLogs,
-            valueText = "${stat.totalLogs}x"
-          )
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun MoodAnalyticsCard(snapshot: AnalyticsSnapshot) {
-  BloomCard {
-    Text("Mood & energy patterns", style = MaterialTheme.typography.titleMedium)
-    Spacer(modifier = Modifier.height(8.dp))
-    if (snapshot.moodDistribution.isEmpty()) {
-      Text(
-        text = "Log your moods and energy levels to uncover emotional rhythms across your cycle.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    } else {
-      Text(
-        text = "Mood swings were logged on ${snapshot.moodSwingRatePercent.roundToInt()}% of mood check-in days.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-      Spacer(modifier = Modifier.height(10.dp))
-      val maxCount = snapshot.moodDistribution.maxOf { it.count }.coerceAtLeast(1)
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        snapshot.moodDistribution.take(6).forEach { m ->
-          FrequencyBarRow(
-            label = m.mood,
-            subtitle = "${m.percentage.roundToInt()}% of logged moods",
-            fraction = m.count.toFloat() / maxCount,
-            valueText = "${m.count}d",
-            barColor = MaterialTheme.colorScheme.secondary
-          )
-        }
-      }
-
-      if (snapshot.energyByPhase.isNotEmpty()) {
-        Spacer(modifier = Modifier.height(14.dp))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-        Spacer(modifier = Modifier.height(10.dp))
-        Text("Average energy by cycle phase", style = MaterialTheme.typography.titleSmall)
-        Spacer(modifier = Modifier.height(6.dp))
-        snapshot.energyByPhase.entries.forEach { (phase, avgEnergy) ->
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-          ) {
-            Text(phase.label, style = MaterialTheme.typography.bodyMedium)
             Text(
-              text = "${CycleAnalyticsEngine.format1(avgEnergy)} / 5",
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.primary
+              text = "Your trend line will appear automatically after two logged periods.",
+              style = typography.bodyMedium,
+              color = colors.textMuted
             )
           }
         }
       }
-    }
-  }
-}
 
-@Composable
-private fun PersonalInsightsEngineSection(snapshot: AnalyticsSnapshot) {
-  BloomCard {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-      Text("Personal Insights Engine", style = MaterialTheme.typography.titleMedium)
-    }
-    Spacer(modifier = Modifier.height(10.dp))
-    if (snapshot.personalInsights.isEmpty()) {
-      Text(
-        text = "Log a few more days and cycles so BloomCycle can translate your records into personalized statements.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    } else {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        snapshot.personalInsights.forEach { card ->
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface
+      // Side-by-side Symptom Patterns & Mood Analysis Donut Card
+      item {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+          horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          BloomSurfaceCard(
+            tier = BloomSurfaceTier.WHITE,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+              .weight(1.05f)
+              .fillMaxHeight()
           ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            Text(
+              text = "Symptom Patterns",
+              style = typography.titleMedium.copy(fontFamily = PlayfairDisplayFontFamily),
+              color = colors.textHeadline
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (snapshot.symptomFrequencies.isEmpty()) {
               Text(
-                text = card.category.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary
+                text = "Log symptoms in Daily Log to see top patterns.",
+                style = typography.bodySmall,
+                color = colors.textMuted
               )
-              Spacer(modifier = Modifier.height(2.dp))
-              Text(text = card.title, style = MaterialTheme.typography.titleSmall)
-              Spacer(modifier = Modifier.height(4.dp))
+            } else {
+              val maxLogs = snapshot.symptomFrequencies.maxOf { it.totalLogs }.coerceAtLeast(1)
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                snapshot.symptomFrequencies.take(4).forEach { stat ->
+                  val pct = ((stat.totalLogs.toFloat() / maxLogs) * 100f).roundToInt()
+                  Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                      Text(
+                        text = stat.symptom,
+                        style = typography.labelSmall,
+                        color = colors.textBody,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                      )
+                      Text(
+                        text = "${stat.totalLogs}x",
+                        style = typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = colors.primaryAction
+                      )
+                    }
+                    BloomProgressBar(progress = pct / 100f, height = 6.dp)
+                  }
+                }
+              }
+            }
+          }
+
+          BloomSurfaceCard(
+            tier = BloomSurfaceTier.WHITE,
+            contentPadding = PaddingValues(12.dp),
+            modifier = Modifier
+              .weight(0.95f)
+              .fillMaxHeight()
+          ) {
+            Text(
+              text = "Mood Analysis",
+              style = typography.titleMedium.copy(fontFamily = PlayfairDisplayFontFamily),
+              color = colors.textHeadline
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (snapshot.moodDistribution.isEmpty()) {
               Text(
-                text = card.statement,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = "Log moods to view your distribution.",
+                style = typography.bodySmall,
+                color = colors.textMuted
               )
+            } else {
+              val moodColors = listOf(PhaseMenstrual, PhaseFollicular, PhaseOvulation, PhaseLuteal)
+              val topMoods = snapshot.moodDistribution.take(4)
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                BloomDonutChart(
+                  slices = topMoods.map { it.mood to it.percentage },
+                  colorsList = moodColors,
+                  size = 86.dp,
+                  strokeWidth = 14.dp
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                  topMoods.forEachIndexed { idx, m ->
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically
+                    ) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f)
+                      ) {
+                        Box(
+                          modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(moodColors[idx % moodColors.size])
+                        )
+                        Text(
+                          text = m.mood,
+                          style = typography.bodySmall,
+                          color = colors.textBody,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                        )
+                      }
+                      Text(
+                        text = "${m.percentage.roundToInt()}%",
+                        style = typography.labelSmall,
+                        color = colors.textMuted
+                      )
+                    }
+                  }
+                }
+              }
             }
           }
         }
       }
-    }
-  }
-}
 
-@Composable
-private fun CrossFactorSection(snapshot: AnalyticsSnapshot) {
-  BloomCard {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-      Icon(Icons.Filled.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-      Column {
-        Text("Cross-Factor Patterns", style = MaterialTheme.typography.titleMedium)
-        Text(
-          text = "Co-occurrence in your logs (correlation ≠ causation)",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-      }
-    }
-    Spacer(modifier = Modifier.height(10.dp))
-    if (snapshot.crossFactorInsights.isEmpty()) {
-      Text(
-        text = "Log sleep duration, stress (0–5), or physical activity in \"More details\" on at least 4–6 days to compare how lifestyle factors appear alongside cramps and moods.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    } else {
-      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        snapshot.crossFactorInsights.forEach { cf ->
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
-          ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Text(text = cf.title, style = MaterialTheme.typography.titleSmall)
-              Text(text = cf.summary, style = MaterialTheme.typography.bodyMedium)
+      // Phase-wise Insights (4 pastel phase cards)
+      item {
+        BloomSurfaceCard(tier = BloomSurfaceTier.WHITE) {
+          Text(
+            text = "Phase-wise Insights",
+            style = typography.headlineSmall.copy(fontFamily = PlayfairDisplayFontFamily),
+            color = colors.textHeadline
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          val phases = listOf(
+            Triple(CyclePhase.MENSTRUAL, "Days 1–5", "Rest, warmth, and lighter exertion"),
+            Triple(CyclePhase.FOLLICULAR, "Days 6–12", "Rising energy and focus"),
+            Triple(CyclePhase.FERTILE_WINDOW, "Days 13–16", "Peak vitality and mid-cycle window"),
+            Triple(CyclePhase.LUTEAL, "Days 17–28", "Wind-down rhythm and sleep priority")
+          )
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            phases.chunked(2).forEach { pair ->
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
               ) {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = MaterialTheme.colorScheme.surface,
-                  modifier = Modifier.weight(1f)
-                ) {
-                  Text(
-                    text = cf.comparisonMetricA,
-                    modifier = Modifier.padding(8.dp),
-                    style = MaterialTheme.typography.labelSmall
-                  )
-                }
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = MaterialTheme.colorScheme.surface,
-                  modifier = Modifier.weight(1f)
-                ) {
-                  Text(
-                    text = cf.comparisonMetricB,
-                    modifier = Modifier.padding(8.dp),
-                    style = MaterialTheme.typography.labelSmall
-                  )
+                pair.forEach { (phase, rangeText, defaultNote) ->
+                  val spec = phaseColorsFor(phase, colors.isDark)
+                  val avgEnergy = snapshot.energyByPhase[phase]
+                  val detail = if (avgEnergy != null) {
+                    "Avg energy ${CycleAnalyticsEngine.format1(avgEnergy)}/5"
+                  } else {
+                    defaultNote
+                  }
+                  Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = spec.container,
+                    border = BorderStroke(1.dp, spec.border),
+                    modifier = Modifier.weight(1f)
+                  ) {
+                    Column(
+                      modifier = Modifier.padding(10.dp),
+                      verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                      Text(
+                        text = DiscreetCopy.phaseLabel(phase, hideSensitive).substringBefore(" ("),
+                        style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = spec.onContainer,
+                        maxLines = 1
+                      )
+                      Text(
+                        text = rangeText,
+                        style = typography.labelSmall,
+                        color = spec.accent
+                      )
+                      Text(
+                        text = detail,
+                        style = typography.bodySmall,
+                        color = spec.onContainer.copy(alpha = 0.85f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                      )
+                    }
+                  }
                 }
               }
-              Text(
-                text = "Based on ${cf.sampleDays} paired days",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-              )
             }
           }
         }
       }
-    }
-  }
-}
 
-@Composable
-private fun AgeTrendsSection(snapshot: AnalyticsSnapshot) {
-  BloomCard {
-    Text("Age-based personal history", style = MaterialTheme.typography.titleMedium)
-    Text(
-      text = "Contextual summary of your own logged cycles grouped by your age at each cycle start.",
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Spacer(modifier = Modifier.height(10.dp))
-    if (snapshot.ageTrends.isEmpty()) {
-      Text(
-        text = "No age-grouped cycles available yet. Add a date of birth in profile settings and log cycles to compare by age.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-      )
-    } else {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        snapshot.ageTrends.forEach { bucket ->
-          Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface
+      // Your Key Insight Card with bottom-right sakura blossom
+      item {
+        val topInsight = snapshot.personalInsights.firstOrNull()
+        BloomSurfaceCard(
+          tier = BloomSurfaceTier.BLUSH_TINT,
+          botanicalPlacements = listOf(
+            BotanicalPlacement(
+              motif = BotanicalMotif.BOTTOM_RIGHT_CLUSTER,
+              alignment = Alignment.BottomEnd,
+              width = 92.dp,
+              height = 68.dp,
+              offsetX = 8.dp,
+              offsetY = 6.dp,
+              alpha = 0.85f
+            )
+          )
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = colors.primaryAction, modifier = Modifier.size(18.dp))
+            Text(
+              text = "Your Key Insight",
+              style = typography.headlineSmall.copy(fontFamily = PlayfairDisplayFontFamily),
+              color = colors.textHeadline
+            )
+          }
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = topInsight?.statement
+              ?: "Continue logging your cycle, sleep, and mood to unlock personalized local insights.",
+            style = typography.bodyMedium,
+            color = colors.textBody,
+            modifier = Modifier.fillMaxWidth(0.84f)
+          )
+        }
+      }
+
+      // Deep Dive Analytics (Preserves 100% of Wave 3/4 Cramp-by-Day, Cross-Factor, Age Trends & Anomalies)
+      item {
+        BloomSurfaceCard(tier = BloomSurfaceTier.WHITE) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { showDeepDive = !showDeepDive }
+              .padding(vertical = 2.dp)
+              .testTag("insights_deep_dive_toggle"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
           ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-              ) {
-                Text("Age ${bucket.ageYears}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Text("${bucket.cycleCount} cycle(s)", style = MaterialTheme.typography.labelMedium)
-              }
-              Text(
-                text = buildString {
-                  append("Avg period: ${CycleAnalyticsEngine.format1(bucket.averagePeriodDuration)}d")
-                  bucket.averageCycleLength?.let { append(" • Avg cycle: ${CycleAnalyticsEngine.format1(it)}d") }
-                  if (bucket.averageCrampScore > 0f) append(" • Avg cramps: ${CycleAnalyticsEngine.format1(bucket.averageCrampScore)}/5")
-                },
-                style = MaterialTheme.typography.bodySmall
-              )
-              bucket.topSymptom?.let {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Icon(Icons.Filled.Psychology, contentDescription = null, tint = colors.primaryAction, modifier = Modifier.size(20.dp))
+              Column {
                 Text(
-                  text = "Most logged symptom: $it",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                  text = "Deep Dive Analytics",
+                  style = typography.titleMedium.copy(fontFamily = PlayfairDisplayFontFamily),
+                  color = colors.textHeadline
+                )
+                Text(
+                  text = "Cramp-by-day, Cross-Factor patterns, Age Trends & Anomalies",
+                  style = typography.bodySmall,
+                  color = colors.textMuted
                 )
               }
             }
+            Icon(
+              imageVector = if (showDeepDive) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+              contentDescription = "Toggle deep dive analytics",
+              tint = colors.secondaryBrand
+            )
           }
+
+          if (showDeepDive) {
+            Spacer(modifier = Modifier.height(14.dp))
+            DeepDiveAnalyticsBody(snapshot = snapshot)
+          }
+        }
+      }
+
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Icon(Icons.Filled.Info, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(15.dp))
+          Text(
+            text = "All summaries are personal observations from your local logs, not medical diagnoses.",
+            style = typography.bodySmall,
+            color = colors.textMuted
+          )
         }
       }
     }
@@ -602,45 +520,135 @@ private fun AgeTrendsSection(snapshot: AnalyticsSnapshot) {
 }
 
 @Composable
-private fun AnomalyDetectionSection(snapshot: AnalyticsSnapshot) {
-  BloomCard {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp)
+private fun CompactInsightMetric(label: String, value: String, modifier: Modifier = Modifier) {
+  val colors = BloomTheme.colors
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = colors.surfaceCard,
+    border = BorderStroke(1.dp, colors.borderSubtle),
+    modifier = modifier
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-      Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
-      Text("Anomaly & Pattern Watch", style = MaterialTheme.typography.titleMedium)
-    }
-    Spacer(modifier = Modifier.height(8.dp))
-    if (snapshot.anomalies.isEmpty()) {
       Text(
-        text = "No unusual deviations detected compared with your personal history.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        text = label,
+        style = BloomTheme.typography.labelSmall,
+        color = colors.textMuted,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
-    } else {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Text(
+        text = value,
+        style = BloomTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        color = colors.textHeadline,
+        textAlign = TextAlign.Center,
+        maxLines = 1
+      )
+    }
+  }
+}
+
+@Composable
+private fun DeepDiveAnalyticsBody(snapshot: AnalyticsSnapshot) {
+  val colors = BloomTheme.colors
+  val typography = BloomTheme.typography
+
+  Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text("Interactive Cycle Length History", style = typography.titleSmall, color = colors.textHeadline)
+      CycleLengthTrendChart(
+        cycles = snapshot.cycles,
+        averageLength = snapshot.averageCycleLength
+      )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text("Cramp Intensity by Cycle Day", style = typography.titleSmall, color = colors.textHeadline)
+      CrampByCycleDayChart(crampByDay = snapshot.crampByCycleDay)
+    }
+
+    if (snapshot.crossFactorInsights.isNotEmpty()) {
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Cross-Factor Lifestyle Patterns", style = typography.titleSmall, color = colors.textHeadline)
+        snapshot.crossFactorInsights.forEach { cf ->
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colors.surfaceCardTint,
+            border = BorderStroke(1.dp, colors.borderSubtle)
+          ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+              Text(cf.title, style = typography.titleSmall, color = colors.textHeadline)
+              Text(cf.summary, style = typography.bodySmall, color = colors.textBody)
+              Text(
+                text = "${cf.comparisonMetricA}  •  ${cf.comparisonMetricB} (${cf.sampleDays} days)",
+                style = typography.labelSmall,
+                color = colors.primaryAction
+              )
+            }
+          }
+        }
+      }
+    }
+
+    if (snapshot.ageTrends.isNotEmpty()) {
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Age-Based Personal History", style = typography.titleSmall, color = colors.textHeadline)
+        snapshot.ageTrends.forEach { bucket ->
+          Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colors.surfaceCardTint,
+            border = BorderStroke(1.dp, colors.borderSubtle)
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(10.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column {
+                Text("Age ${bucket.ageYears} (${bucket.cycleCount} cycles)", style = typography.titleSmall, color = colors.textHeadline)
+                Text(
+                  text = buildString {
+                    append("Avg period ${CycleAnalyticsEngine.format1(bucket.averagePeriodDuration)}d")
+                    bucket.averageCycleLength?.let { append(" • Avg cycle ${CycleAnalyticsEngine.format1(it)}d") }
+                  },
+                  style = typography.bodySmall,
+                  color = colors.textMuted
+                )
+              }
+              bucket.topSymptom?.let {
+                Text(it, style = typography.labelSmall, color = colors.primaryAction)
+              }
+            }
+          }
+        }
+      }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = colors.primaryAction, modifier = Modifier.size(16.dp))
+        Text("Anomaly & Pattern Watch", style = typography.titleSmall, color = colors.textHeadline)
+      }
+      if (snapshot.anomalies.isEmpty()) {
+        Text(
+          text = "No unusual deviations detected compared with your personal history.",
+          style = typography.bodySmall,
+          color = colors.textMuted
+        )
+      } else {
         snapshot.anomalies.forEach { alert ->
           Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
+            shape = RoundedCornerShape(14.dp),
+            color = colors.surfaceCardTint,
+            border = BorderStroke(1.dp, colors.borderHover)
           ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-              Text(
-                text = alert.severityLabel.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-              )
-              Text(
-                text = alert.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-              )
-              Text(
-                text = alert.detail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onTertiaryContainer
-              )
+            Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Text(alert.title, style = typography.titleSmall, color = colors.textHeadline)
+              Text(alert.detail, style = typography.bodySmall, color = colors.textBody)
             }
           }
         }

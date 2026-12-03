@@ -23,9 +23,12 @@ import com.example.domain.model.CustomOptionType
 import com.example.domain.model.DailyEntry
 import com.example.domain.model.FlowLevel
 import com.example.domain.model.MoodSwingLevel
+import com.example.domain.model.CyclePrediction
 import com.example.domain.model.UserProfile
+import com.example.notifications.BloomReminderScheduler
 import com.example.util.CycleDate
 import com.example.util.PinSecurity
+import com.example.util.ProfileAvatarStorage
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -133,7 +136,9 @@ class MainViewModel(
     showFertileWindow: Boolean,
     today: CycleDate,
     window: AnalyticsWindow
-  ) -> AnalyticsSnapshot = CycleAnalyticsEngine::buildAnalyticsSnapshot
+  ) -> AnalyticsSnapshot = CycleAnalyticsEngine::buildAnalyticsSnapshot,
+  private val reminderSyncHandler: (AppPreferences, CyclePrediction?) -> Unit = { _, _ -> },
+  private val clearLocalSideEffectsHandler: () -> Unit = {}
 ) : ViewModel() {
 
   companion object {
@@ -811,6 +816,7 @@ class MainViewModel(
       dailyEntrySaveMutex.withLock {
         if (!isAuthenticatedSession()) return@withLock
         repository.saveDailyEntry(entry)
+        syncRemindersWithLatestData()
         showSavedStatus("Saved locally")
       }
     }
@@ -833,6 +839,7 @@ class MainViewModel(
         } else existing.flowLevel
       )
       repository.saveDailyEntry(updated)
+      syncRemindersWithLatestData()
       showSavedStatus("Saved locally")
     }
   }
@@ -855,6 +862,7 @@ class MainViewModel(
     viewModelScope.launch {
       if (!isAuthenticatedSession()) return@launch
       repository.saveProfile(profile)
+      syncRemindersWithLatestData()
       showSavedStatus("Profile updated locally")
     }
   }
@@ -863,6 +871,7 @@ class MainViewModel(
     viewModelScope.launch {
       if (!isAuthenticatedSession()) return@launch
       repository.setShowFertileWindow(show)
+      syncRemindersWithLatestData()
     }
   }
 
@@ -871,6 +880,116 @@ class MainViewModel(
       if (!isAuthenticatedSession()) return@launch
       repository.setDarkThemePreference(mode)
     }
+  }
+
+  fun setHideSensitiveInfo(hide: Boolean) {
+    viewModelScope.launch {
+      if (!isAuthenticatedSession()) return@launch
+      repository.setHideSensitiveInfo(hide)
+      syncRemindersWithLatestData()
+    }
+  }
+
+  fun setLanguageLabel(language: String) {
+    viewModelScope.launch {
+      if (!isAuthenticatedSession()) return@launch
+      repository.setLanguageLabel(language)
+    }
+  }
+
+  fun setUnitSystem(unitSystem: String) {
+    viewModelScope.launch {
+      if (!isAuthenticatedSession()) return@launch
+      repository.setUnitSystem(unitSystem)
+    }
+  }
+
+  fun updateExtendedProfile(
+    heightCm: Int? = null,
+    clearHeight: Boolean = false,
+    weightKg: Int? = null,
+    clearWeight: Boolean = false,
+    bodyFatEstimate: String? = null,
+    bloodGroup: String? = null,
+    lifestyle: String? = null,
+    healthGoal: String? = null
+  ) {
+    viewModelScope.launch {
+      if (!isAuthenticatedSession()) return@launch
+      repository.updateExtendedProfile(
+        heightCm = heightCm,
+        clearHeight = clearHeight,
+        weightKg = weightKg,
+        clearWeight = clearWeight,
+        bodyFatEstimate = bodyFatEstimate,
+        bloodGroup = bloodGroup,
+        lifestyle = lifestyle,
+        healthGoal = healthGoal
+      )
+      showSavedStatus("Profile updated locally")
+    }
+  }
+
+  fun savePickedProfileAvatar(context: Context, uri: Uri) {
+    val appContext = context.applicationContext
+    viewModelScope.launch {
+      if (!isAuthenticatedSession()) return@launch
+      val saved = withContext(Dispatchers.IO) {
+        ProfileAvatarStorage.savePickedAvatar(appContext, uri)
+      }
+      if (saved != null) {
+        repository.setProfileAvatar(saved.localFilePath, saved.persistedUriString)
+        showSavedStatus("Profile photo updated")
+      } else {
+        showSavedStatus("Unable to read selected photo")
+      }
+    }
+  }
+
+  fun clearProfileAvatar(context: Context) {
+    val appContext = context.applicationContext
+    viewModelScope.launch {
+      if (!isAuthenticatedSession()) return@launch
+      withContext(Dispatchers.IO) {
+        ProfileAvatarStorage.clearSavedAvatar(appContext)
+      }
+      repository.setProfileAvatar("", "")
+      showSavedStatus("Profile photo reset")
+    }
+  }
+
+  fun updateReminderPreferences(transform: (AppPreferences) -> AppPreferences) {
+    viewModelScope.launch {
+      if (!isAuthenticatedSession()) return@launch
+      repository.updateReminderPreferences(transform)
+      syncRemindersWithLatestData()
+    }
+  }
+
+  fun syncRemindersNow() {
+    viewModelScope.launch {
+      syncRemindersWithLatestData()
+    }
+  }
+
+  private suspend fun syncRemindersWithLatestData() {
+    val prefs = repository.preferencesFlow.first()
+    if (!prefs.masterNotificationsEnabled) {
+      reminderSyncHandler(prefs, null)
+      return
+    }
+    val profile = repository.profileFlow.first()
+    val entries = repository.entriesFlow.first()
+    val snapshot = withContext(analyticsDispatcher) {
+      analyticsCalculator(
+        profile,
+        entries,
+        prefs.showFertileWindow,
+        currentDateFlow.value,
+        AnalyticsWindow.ALL
+      )
+    }
+    reminderSyncHandler(prefs, snapshot.prediction)
   }
 
   fun setPin(pin: String) {
@@ -1020,6 +1139,7 @@ class MainViewModel(
         return@launch
       }
       repository.applyWorkbookImport(preview, mode)
+      syncRemindersWithLatestData()
       pendingImportFlow.value = null
       backupMessageFlow.value = "Restored ${preview.entries.size} day(s) from Excel (${mode.name.lowercase()})."
     }
@@ -1036,6 +1156,7 @@ class MainViewModel(
         val prefs = repository.preferencesFlow.first()
         if (prefs.pinEnabled && !pinUnlockedThisSession.value) return@withLock
         repository.clearAllLocalData()
+        clearLocalSideEffectsHandler()
         popPendingSafAction()
         safPickerAwaitingResult = false
         revokeRecoveryGrantImmediate()
@@ -1077,6 +1198,16 @@ class MainViewModelFactory(private val context: Context) : ViewModelProvider.Fac
       preferencesStore = prefs,
       database = db
     )
-    return MainViewModel(repo) as T
+    val appCtx = context.applicationContext
+    return MainViewModel(
+      repository = repo,
+      reminderSyncHandler = { currentPrefs, prediction ->
+        BloomReminderScheduler.syncSchedules(appCtx, currentPrefs, prediction)
+      },
+      clearLocalSideEffectsHandler = {
+        BloomReminderScheduler.cancelAll(appCtx)
+        ProfileAvatarStorage.clearSavedAvatar(appCtx)
+      }
+    ) as T
   }
 }

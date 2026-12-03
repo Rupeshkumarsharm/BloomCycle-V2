@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -259,20 +260,30 @@ fun BloomBrandHeader(
               .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
               .testTag("header_notifications_btn")
           ) {
-            Box {
-              Icon(
-                imageVector = Icons.Outlined.Notifications,
-                contentDescription = "Reminders and notifications",
-                tint = colors.secondaryBrand
-              )
-              if (showNotificationDot) {
-                Box(
-                  modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(colors.primaryAccent)
-                )
+            Surface(
+              shape = CircleShape,
+              color = colors.surfaceCard.copy(alpha = 0.84f),
+              border = BorderStroke(1.dp, colors.borderSubtle.copy(alpha = 0.72f)),
+              modifier = Modifier.size(38.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Box {
+                  Icon(
+                    imageVector = Icons.Outlined.Notifications,
+                    contentDescription = "Reminders and notifications",
+                    tint = colors.secondaryBrand,
+                    modifier = Modifier.size(22.dp)
+                  )
+                  if (showNotificationDot) {
+                    Box(
+                      modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(colors.primaryAccent)
+                    )
+                  }
+                }
               }
             }
           }

@@ -46,7 +46,8 @@ data class BloomExtendedColors(
   val phaseOvulationText: Color,
   val phaseLuteal: Color,
   val phaseLutealBg: Color,
-  val phaseLutealText: Color
+  val phaseLutealText: Color,
+  val error: Color
 )
 
 val LightBloomExtendedColors = BloomExtendedColors(
@@ -82,7 +83,8 @@ val LightBloomExtendedColors = BloomExtendedColors(
   phaseOvulationText = PhaseOvulationText,
   phaseLuteal = PhaseLuteal,
   phaseLutealBg = PhaseLutealBg,
-  phaseLutealText = PhaseLutealText
+  phaseLutealText = PhaseLutealText,
+  error = SakuraError
 )
 
 val DarkBloomExtendedColors = BloomExtendedColors(
@@ -118,7 +120,8 @@ val DarkBloomExtendedColors = BloomExtendedColors(
   phaseOvulationText = DarkPhaseOvulationText,
   phaseLuteal = PhaseLuteal,
   phaseLutealBg = DarkPhaseLutealBg,
-  phaseLutealText = DarkPhaseLutealText
+  phaseLutealText = DarkPhaseLutealText,
+  error = Color(0xFFFFB4AB)
 )
 
 /**
@@ -131,6 +134,7 @@ data class BloomShapeTokens(
   val default: Shape = RoundedCornerShape(16.dp),     // 1rem — metric cards, compact modules
   val card: Shape = RoundedCornerShape(20.dp),        // 1.25rem — standard section cards
   val md: Shape = RoundedCornerShape(24.dp),          // 1.5rem — hero cards, large containers, dialogs
+  val heroCard: Shape = RoundedCornerShape(24.dp),    // 1.5rem — hero cards alias
   val lg: Shape = RoundedCornerShape(32.dp),          // 2rem — elevated sheets / shells
   val xl: Shape = RoundedCornerShape(48.dp),          // 3rem
   val pill: Shape = CircleShape                       // 9999px — primary CTAs, chips, keypad, indicators

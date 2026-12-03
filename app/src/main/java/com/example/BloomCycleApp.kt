@@ -14,8 +14,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,9 +33,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,11 +56,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.ImportMode
 import com.example.ui.components.BloomBottomNavigationBar
-import com.example.ui.components.BloomBrandHeader
+import com.example.ui.components.BloomChevronRow
+import com.example.ui.components.BloomListDivider
 import com.example.ui.components.BloomNavigationRail
-import com.example.ui.components.BloomSectionHeading
-import com.example.ui.components.BloomSurfaceCard
-import com.example.ui.components.BloomSurfaceTier
 import com.example.ui.components.PinLockOverlay
 import com.example.ui.navigation.BottomNavDestination
 import com.example.ui.navigation.CalendarRoute
@@ -65,13 +73,17 @@ import com.example.ui.navigation.SettingsRoute
 import com.example.ui.screens.CalendarScreen
 import com.example.ui.screens.CycleDetailsShellScreen
 import com.example.ui.screens.CycleHistoryShellScreen
+import com.example.ui.screens.DailyLogMoreDetailsScreen
 import com.example.ui.screens.InsightsScreen
 import com.example.ui.screens.LogScreen
+import com.example.ui.screens.MyProfileScreen
 import com.example.ui.screens.OnboardingScreen
+import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.TodayDashboardScreen
 import com.example.ui.screens.YouSettingsScreen
 import com.example.ui.theme.BloomCycleTheme
 import com.example.ui.theme.BloomTheme
+import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.viewmodel.BloomUiState
 import com.example.ui.viewmodel.MainViewModel
 import com.example.util.CycleDate
@@ -306,9 +318,11 @@ private fun MainAuthenticatedShell(
   onLaunchExport: () -> Unit,
   onLaunchImport: () -> Unit
 ) {
+  val context = LocalContext.current
   val navController = rememberNavController()
   val backStackEntry by navController.currentBackStackEntryAsState()
   val currentDest = backStackEntry?.destination
+  var showQuickMenu by remember { mutableStateOf(false) }
 
   fun navigateTab(dest: BottomNavDestination) {
     val routeObj: Any = when (dest) {
@@ -334,7 +348,17 @@ private fun MainAuthenticatedShell(
         dateIso = date?.toIsoString(),
         openMoreDetails = openMoreDetails
       )
-    ) {
+    )
+  }
+
+  fun openReminders() {
+    navController.navigate(RemindersRoute) {
+      launchSingleTop = true
+    }
+  }
+
+  fun openProfile() {
+    navController.navigate(ProfileRoute) {
       launchSingleTop = true
     }
   }
@@ -386,7 +410,9 @@ private fun MainAuthenticatedShell(
         NavHost(
           navController = navController,
           startDestination = HomeRoute,
-          modifier = Modifier.weight(1f).fillMaxHeight()
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
         ) {
           composable<HomeRoute> {
             TodayDashboardScreen(
@@ -394,10 +420,16 @@ private fun MainAuthenticatedShell(
               onQuickTogglePeriodToday = viewModel::quickTogglePeriodToday,
               onOpenTodayLog = {
                 viewModel.refreshCurrentDate()
-                openDailyLog(date = uiState.currentDate)
+                openDailyLog(date = uiState.currentDate, openMoreDetails = false)
               },
               onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) },
-              onOpenInsights = { navigateTab(BottomNavDestination.INSIGHTS) }
+              onOpenInsights = { navigateTab(BottomNavDestination.INSIGHTS) },
+              onOpenMoreDetailsLog = {
+                viewModel.refreshCurrentDate()
+                openDailyLog(date = uiState.currentDate, openMoreDetails = true)
+              },
+              onOpenReminders = ::openReminders,
+              onOpenMenu = { showQuickMenu = true }
             )
           }
           composable<CalendarRoute> {
@@ -405,14 +437,18 @@ private fun MainAuthenticatedShell(
               uiState = uiState,
               onSelectDate = viewModel::selectDate,
               onEditSelectedDay = { date ->
-                openDailyLog(date = date)
-              }
+                openDailyLog(date = date, openMoreDetails = false)
+              },
+              onOpenReminders = ::openReminders,
+              onOpenMenu = { showQuickMenu = true }
             )
           }
           composable<InsightsRoute> {
             InsightsScreen(
               uiState = uiState,
-              onSelectWindow = viewModel::setAnalyticsWindow
+              onSelectWindow = viewModel::setAnalyticsWindow,
+              onOpenReminders = ::openReminders,
+              onOpenMenu = { showQuickMenu = true }
             )
           }
           composable<HistoryRoute> {
@@ -425,8 +461,10 @@ private fun MainAuthenticatedShell(
               },
               onOpenDailyLog = {
                 viewModel.refreshCurrentDate()
-                openDailyLog(date = uiState.currentDate)
-              }
+                openDailyLog(date = uiState.currentDate, openMoreDetails = false)
+              },
+              onOpenReminders = ::openReminders,
+              onOpenMenu = { showQuickMenu = true }
             )
           }
           composable<CycleDetailsRoute> { entry ->
@@ -435,17 +473,37 @@ private fun MainAuthenticatedShell(
               uiState = uiState,
               cycleIndex = args.cycleIndex,
               onBack = { navController.popBackStack() },
-              onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) }
+              onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) },
+              onOpenDailyLogForDate = { date ->
+                openDailyLog(date = date, openMoreDetails = false)
+              }
             )
           }
-          composable<DailyLogRoute> {
-            LogScreen(
-              uiState = uiState,
-              onSelectDate = viewModel::selectDate,
-              onSaveEntry = viewModel::saveDailyEntry,
-              onAddCustomOption = viewModel::addCustomOption,
-              onBack = { navController.popBackStack() }
-            )
+          composable<DailyLogRoute> { entry ->
+            val args = entry.toRoute<DailyLogRoute>()
+            LaunchedEffect(args.dateIso) {
+              CycleDate.parseOrNull(args.dateIso)?.let { viewModel.selectDate(it) }
+            }
+            if (args.openMoreDetails) {
+              DailyLogMoreDetailsScreen(
+                uiState = uiState,
+                onSaveEntry = viewModel::saveDailyEntry,
+                onAddCustomOption = viewModel::addCustomOption,
+                onBack = { navController.popBackStack() }
+              )
+            } else {
+              LogScreen(
+                uiState = uiState,
+                onSelectDate = viewModel::selectDate,
+                onSaveEntry = viewModel::saveDailyEntry,
+                onAddCustomOption = viewModel::addCustomOption,
+                onBack = { navController.popBackStack() },
+                onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) },
+                onOpenMoreDetails = {
+                  openDailyLog(date = uiState.selectedDate, openMoreDetails = true)
+                }
+              )
+            }
           }
           composable<SettingsRoute> {
             YouSettingsScreen(
@@ -460,49 +518,129 @@ private fun MainAuthenticatedShell(
               onImportExcel = onLaunchImport,
               onAddCustomOption = viewModel::addCustomOption,
               onDeleteCustomOption = viewModel::deleteCustomOption,
-              onClearAllData = viewModel::clearAllLocalData
+              onClearAllData = viewModel::clearAllLocalData,
+              onOpenProfile = ::openProfile,
+              onOpenReminders = ::openReminders,
+              onToggleMasterNotifications = { enabled ->
+                viewModel.updateReminderPreferences { it.copy(masterNotificationsEnabled = enabled) }
+              },
+              onToggleHideSensitiveInfo = viewModel::setHideSensitiveInfo,
+              onSelectLanguage = viewModel::setLanguageLabel,
+              onSelectUnitSystem = viewModel::setUnitSystem,
+              onUpdateHealthGoal = { goal -> viewModel.updateExtendedProfile(healthGoal = goal) },
+              onOpenMenu = { showQuickMenu = true }
             )
           }
           composable<ProfileRoute> {
-            SettingsSubrouteShell(
-              title = "My Profile",
-              subtitle = "Personal information and cycle overview",
-              onBack = { navController.popBackStack() }
+            MyProfileScreen(
+              uiState = uiState,
+              onBack = { navController.popBackStack() },
+              onSaveProfile = viewModel::updateProfile,
+              onUpdateExtendedProfile = { hCm, clearH, wKg, clearW, bf, bg, life, goal ->
+                viewModel.updateExtendedProfile(
+                  heightCm = hCm,
+                  clearHeight = clearH,
+                  weightKg = wKg,
+                  clearWeight = clearW,
+                  bodyFatEstimate = bf,
+                  bloodGroup = bg,
+                  lifestyle = life,
+                  healthGoal = goal
+                )
+              },
+              onPickAvatar = { uri -> viewModel.savePickedProfileAvatar(context, uri) },
+              onClearAvatar = { viewModel.clearProfileAvatar(context) },
+              onOpenCalendar = { navigateTab(BottomNavDestination.CALENDAR) }
             )
           }
           composable<RemindersRoute> {
-            SettingsSubrouteShell(
-              title = "Reminders & Notifications",
-              subtitle = "Local cycle and wellness reminder preferences",
-              onBack = { navController.popBackStack() }
+            RemindersScreen(
+              uiState = uiState,
+              onBack = { navController.popBackStack() },
+              onUpdateReminders = viewModel::updateReminderPreferences
             )
           }
         }
       }
     }
   }
-}
 
-@Composable
-private fun SettingsSubrouteShell(
-  title: String,
-  subtitle: String,
-  onBack: () -> Unit
-) {
-  Column(
-    modifier = Modifier
-      .fillMaxSize()
-      .padding(horizontal = BloomTheme.spacing.screenMargin, vertical = BloomTheme.spacing.sm),
-    verticalArrangement = Arrangement.spacedBy(BloomTheme.spacing.gutter)
-  ) {
-    BloomBrandHeader(onBackClick = onBack, showSubtitle = true)
-    BloomSectionHeading(title = title, subtitle = subtitle)
-    BloomSurfaceCard(tier = BloomSurfaceTier.WHITE) {
-      Text(
-        text = "Full screen layout will be implemented in the dedicated UI phase while preserving all local settings.",
-        style = BloomTheme.typography.bodyMedium,
-        color = BloomTheme.colors.textMuted
-      )
-    }
+  if (showQuickMenu) {
+    AlertDialog(
+      onDismissRequest = { showQuickMenu = false },
+      title = {
+        Text(
+          text = "BloomCycle Menu",
+          style = BloomTheme.typography.headlineSmall.copy(fontFamily = PlayfairDisplayFontFamily)
+        )
+      },
+      text = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          BloomChevronRow(
+            title = "Log Today",
+            subtitle = uiState.currentDate.mediumLabel(),
+            icon = Icons.Filled.EditNote,
+            onClick = {
+              showQuickMenu = false
+              viewModel.refreshCurrentDate()
+              openDailyLog(date = uiState.currentDate, openMoreDetails = false)
+            }
+          )
+          BloomListDivider()
+          BloomChevronRow(
+            title = "My Profile",
+            subtitle = uiState.profile?.name ?: "Personal & cycle details",
+            icon = Icons.Filled.Person,
+            onClick = {
+              showQuickMenu = false
+              openProfile()
+            }
+          )
+          BloomListDivider()
+          BloomChevronRow(
+            title = "Reminders & Notifications",
+            subtitle = if (uiState.preferences.masterNotificationsEnabled) "Active locally" else "Off",
+            icon = Icons.Filled.NotificationsNone,
+            onClick = {
+              showQuickMenu = false
+              openReminders()
+            }
+          )
+          BloomListDivider()
+          BloomChevronRow(
+            title = "Export Excel Backup (.xlsx)",
+            subtitle = "Save offline backup to device",
+            icon = Icons.Filled.FileDownload,
+            onClick = {
+              showQuickMenu = false
+              onLaunchExport()
+            }
+          )
+          BloomListDivider()
+          BloomChevronRow(
+            title = "Settings & Preferences",
+            icon = Icons.Filled.Settings,
+            onClick = {
+              showQuickMenu = false
+              navigateTab(BottomNavDestination.SETTINGS)
+            }
+          )
+          if (uiState.preferences.pinEnabled) {
+            BloomListDivider()
+            BloomChevronRow(
+              title = "Lock App Now",
+              icon = Icons.Filled.Lock,
+              onClick = {
+                showQuickMenu = false
+                viewModel.lockAppNow(fromLifecycleStop = false)
+              }
+            )
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { showQuickMenu = false }) { Text("Close") }
+      }
+    )
   }
 }

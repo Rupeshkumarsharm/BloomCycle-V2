@@ -1,13 +1,15 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,300 +18,302 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mood
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
+import androidx.compose.ui.unit.sp
 import com.example.domain.analytics.CycleAnalyticsEngine
-import com.example.domain.model.CyclePhase
-import com.example.ui.components.BloomCard
-import com.example.ui.components.PrivacyBadgePill
-import com.example.ui.theme.heroBannerColors
+import com.example.ui.components.BloomBrandHeader
+import com.example.ui.components.BloomMetricCard
+import com.example.ui.components.BloomPhaseBadge
+import com.example.ui.components.BloomPrimaryGradientButton
+import com.example.ui.components.BloomSurfaceCard
+import com.example.ui.components.BloomSurfaceTier
+import com.example.ui.components.BotanicalDecorativeLayer
+import com.example.ui.components.BotanicalMotif
+import com.example.ui.components.BotanicalPlacement
+import com.example.ui.components.BotanicalPresets
+import com.example.ui.components.DiscreetCopy
+import com.example.ui.theme.BloomTheme
+import com.example.ui.theme.PhaseFollicular
+import com.example.ui.theme.PhaseLuteal
+import com.example.ui.theme.PhaseMenstrual
+import com.example.ui.theme.PhaseOvulation
+import com.example.ui.theme.PlayfairDisplayFontFamily
 import com.example.ui.viewmodel.BloomUiState
 
+/**
+ * Screen 07: BloomCycle Today Dashboard (Home).
+ * Matches `7_BloomCycle_Today_Dashboard.webp` and `Master design.md` Section 7.
+ */
 @Composable
 fun TodayDashboardScreen(
   uiState: BloomUiState,
   onQuickTogglePeriodToday: () -> Unit,
   onOpenTodayLog: () -> Unit,
   onOpenCalendar: () -> Unit,
-  onOpenInsights: () -> Unit
+  onOpenInsights: () -> Unit,
+  onOpenMoreDetailsLog: () -> Unit = onOpenTodayLog,
+  onOpenReminders: () -> Unit = {},
+  onOpenMenu: () -> Unit = {}
 ) {
   val today = uiState.currentDate
   val todayEntry = uiState.entriesByDate[today]
   val snapshot = uiState.analytics
   val profile = uiState.profile
-  val greeting = if (!profile?.name.isNullOrBlank()) "Hello, ${profile!!.name}" else "Your Today"
-  val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-  val heroColors = heroBannerColors(isDarkTheme)
+  val hideSensitive = uiState.preferences.hideSensitiveInfo
+  val colors = BloomTheme.colors
+  val typography = BloomTheme.typography
+  val pred = snapshot.prediction
 
   Box(
-    modifier = Modifier.fillMaxSize(),
+    modifier = Modifier
+      .fillMaxSize()
+      .background(colors.rootBackground)
+      .testTag("screen_home_today"),
     contentAlignment = Alignment.TopCenter
   ) {
+    BotanicalDecorativeLayer(placements = BotanicalPresets.HeaderCornerAccent)
+
     LazyColumn(
       modifier = Modifier
-        .widthIn(max = 760.dp)
+        .widthIn(max = 720.dp)
         .fillMaxSize(),
-      contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp)
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+      // Brand Header
       item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = greeting,
-              style = MaterialTheme.typography.headlineMedium,
-              color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-              text = today.mediumLabel(),
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-          }
-          PrivacyBadgePill()
-        }
+        BloomBrandHeader(
+          onMenuClick = onOpenMenu,
+          onNotificationClick = onOpenReminders,
+          showNotificationDot = uiState.preferences.masterNotificationsEnabled,
+          showSubtitle = true,
+          showSubtitleRules = true
+        )
       }
 
-      // Hero Cycle Overview Banner
+      // Hero Cycle Card with right-hand watercolor sakura blossom
       item {
-        Surface(
-          shape = RoundedCornerShape(26.dp),
-          color = Color.Transparent,
-          modifier = Modifier.fillMaxWidth()
+        BloomSurfaceCard(
+          tier = BloomSurfaceTier.HERO_ROSE,
+          shape = BloomTheme.shapes.heroCard,
+          botanicalPlacements = BotanicalPresets.HeroCardRightBlossom,
+          contentPadding = PaddingValues(18.dp),
+          modifier = Modifier.testTag("home_hero_card")
         ) {
-          Box(
+          Column(
+            modifier = Modifier.fillMaxWidth(0.76f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            if (!profile?.name.isNullOrBlank()) {
+              Text(
+                text = "Hello, ${profile!!.name} • ${today.shortLabel()}",
+                style = typography.labelMedium,
+                color = colors.secondaryBrand
+              )
+            }
+
+            Text(
+              text = snapshot.currentCycleDay?.let { "Cycle Day $it" } ?: "Start Your Log",
+              style = typography.display.copy(
+                fontFamily = PlayfairDisplayFontFamily,
+                fontSize = 32.sp,
+                lineHeight = 38.sp
+              ),
+              color = colors.textHeadline
+            )
+
+            BloomPhaseBadge(
+              phase = snapshot.currentPhase,
+              labelOverride = DiscreetCopy.phaseLabel(snapshot.currentPhase, hideSensitive)
+            )
+          }
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          // Estimated Next Period / Checkpoint clickable pill card
+          Surface(
+            onClick = onOpenCalendar,
+            shape = RoundedCornerShape(18.dp),
+            color = colors.surfaceCard.copy(alpha = 0.94f),
+            border = BorderStroke(1.dp, colors.borderSubtle),
             modifier = Modifier
               .fillMaxWidth()
-              .background(Brush.linearGradient(heroColors.gradientStops))
-              .padding(20.dp)
-          ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-              ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(
-                    text = if (snapshot.currentCycleDay != null) {
-                      "Cycle Day ${snapshot.currentCycleDay}"
-                    } else {
-                      "Start your cycle log"
-                    },
-                    style = MaterialTheme.typography.displaySmall,
-                    color = heroColors.onHero
-                  )
-                  Spacer(modifier = Modifier.height(4.dp))
-                  Text(
-                    text = snapshot.currentPhase.label,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = heroColors.onHero
-                  )
-                  Text(
-                    text = snapshot.currentPhase.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = heroColors.onHero.copy(alpha = 0.94f)
-                  )
-                }
-
-                Surface(
-                  shape = RoundedCornerShape(16.dp),
-                  color = heroColors.badgeContainer
-                ) {
-                  Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                  ) {
-                    val pred = snapshot.prediction
-                    Text(
-                      text = if (pred != null) {
-                        when {
-                          pred.isOverdue -> "+${pred.daysOverdue}d"
-                          pred.daysUntilNextPeriod > 0 -> "${pred.daysUntilNextPeriod}d"
-                          else -> "Today"
-                        }
-                      } else "—",
-                      style = MaterialTheme.typography.headlineSmall,
-                      fontWeight = FontWeight.Bold,
-                      color = heroColors.onBadge
-                    )
-                    Text(
-                      text = if (pred?.isOverdue == true) "Past est." else "Est. next",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = heroColors.onBadge
-                    )
-                  }
-                }
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-              ) {
-                Button(
-                  onClick = onOpenTodayLog,
-                  colors = ButtonDefaults.buttonColors(
-                    containerColor = heroColors.primaryButtonContainer,
-                    contentColor = heroColors.primaryButtonContent
-                  ),
-                  modifier = Modifier.weight(1f).testTag("dashboard_log_today_btn")
-                ) {
-                  Icon(Icons.Filled.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text(if (todayEntry?.hasAnyDetails == true) "Update Today" else "Log Today")
-                }
-
-                OutlinedButton(
-                  onClick = onQuickTogglePeriodToday,
-                  colors = ButtonDefaults.outlinedButtonColors(contentColor = heroColors.onHero),
-                  border = androidx.compose.foundation.BorderStroke(1.dp, heroColors.outlinedButtonBorder),
-                  modifier = Modifier.testTag("dashboard_quick_period_btn")
-                ) {
-                  Icon(Icons.Filled.WaterDrop, contentDescription = null, modifier = Modifier.size(16.dp))
-                  Spacer(modifier = Modifier.width(6.dp))
-                  Text(if (todayEntry?.isPeriod == true) "Period: Yes" else "Period?")
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // Anomaly Alerts (if any)
-      if (snapshot.anomalies.isNotEmpty()) {
-        item {
-          val alert = snapshot.anomalies.first()
-          BloomCard(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-            borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f),
-            onClick = onOpenInsights
+              .testTag("home_next_period_card")
           ) {
             Row(
-              verticalAlignment = Alignment.Top,
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
             ) {
-              Icon(
-                Icons.Filled.WarningAmber,
-                contentDescription = "Cycle notice",
-                tint = MaterialTheme.colorScheme.onTertiaryContainer
-              )
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                  text = alert.title,
-                  style = MaterialTheme.typography.titleMedium,
-                  color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
-                Text(
-                  text = alert.detail,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onTertiaryContainer
-                )
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceCardTint),
+                  contentAlignment = Alignment.Center
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = colors.primaryAction,
+                    modifier = Modifier.size(19.dp)
+                  )
+                }
+                Column {
+                  Text(
+                    text = DiscreetCopy.nextEventTitle(hideSensitive),
+                    style = typography.labelMedium,
+                    color = colors.textMuted
+                  )
+                  Text(
+                    text = when {
+                      pred == null -> "Log 1+ period to estimate"
+                      pred.isOverdue -> "${pred.daysOverdue} day(s) past estimate"
+                      pred.daysUntilNextPeriod == 0 -> "Estimated today"
+                      else -> "${pred.daysUntilNextPeriod} days left • ${pred.nextPeriodStart.shortLabel()}"
+                    },
+                    style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textHeadline
+                  )
+                }
               }
+              Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = "Open Calendar",
+                tint = colors.secondaryBrand
+              )
             }
           }
         }
       }
 
-      // 6 Overview Cards (2-column layout)
+      // Quick Actions Row (+ Log Today gradient pill + 4 quick icon buttons)
+      item {
+        BloomSurfaceCard(
+          tier = BloomSurfaceTier.WHITE,
+          contentPadding = PaddingValues(14.dp)
+        ) {
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BloomPrimaryGradientButton(
+              text = if (todayEntry?.hasAnyDetails == true) "Update Today's Log" else "Log Today",
+              leadingIcon = Icons.Filled.Add,
+              onClick = onOpenTodayLog,
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("dashboard_log_today_btn")
+            )
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              QuickActionSquareTile(
+                label = if (todayEntry?.isPeriod == true) "Logged" else DiscreetCopy.periodTerm(hideSensitive),
+                icon = Icons.Filled.WaterDrop,
+                active = todayEntry?.isPeriod == true,
+                onClick = onQuickTogglePeriodToday,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("dashboard_quick_period_btn")
+              )
+              QuickActionSquareTile(
+                label = "Mood",
+                icon = Icons.Filled.Mood,
+                active = todayEntry?.moods?.isNotEmpty() == true,
+                onClick = onOpenTodayLog,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("dashboard_quick_mood_btn")
+              )
+              QuickActionSquareTile(
+                label = "Energy",
+                icon = Icons.Filled.Bolt,
+                active = todayEntry?.energyLevel != null,
+                onClick = onOpenMoreDetailsLog,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("dashboard_quick_energy_btn")
+              )
+              QuickActionSquareTile(
+                label = "More",
+                icon = Icons.Filled.MoreHoriz,
+                active = false,
+                onClick = onOpenMoreDetailsLog,
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag("dashboard_quick_more_btn")
+              )
+            }
+          }
+        }
+      }
+
+      // 2x2 Summary Metrics Grid
       item {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
           ) {
-            MetricTile(
-              icon = Icons.Filled.WaterDrop,
-              title = "Current cycle",
-              value = snapshot.currentCycleDay?.let { "Day $it" } ?: "Not started",
-              subtitle = snapshot.currentPeriodDay?.let { "Period Day $it" }
-                ?: if (snapshot.currentPhase == CyclePhase.FERTILE_WINDOW) "Estimated fertile window"
-                else "Tap calendar for view",
-              accent = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.weight(1f),
-              onClick = onOpenCalendar
-            )
-            MetricTile(
-              icon = Icons.Filled.CalendarMonth,
-              title = "Next period",
-              value = snapshot.prediction?.let { p ->
-                when {
-                  p.isOverdue -> "${p.daysOverdue}d past est."
-                  p.daysUntilNextPeriod > 0 -> "In ~${p.daysUntilNextPeriod} days"
-                  else -> "Estimated today"
-                }
-              } ?: "Need 1+ period",
-              subtitle = snapshot.prediction?.let { p ->
-                if (p.isOverdue) {
-                  "Est. ${p.nextPeriodStart.shortLabel()} • timing varies"
-                } else {
-                  "Est. ${p.nextPeriodStart.shortLabel()}"
-                }
-              } ?: "Estimated once logged",
-              accent = MaterialTheme.colorScheme.secondary,
-              modifier = Modifier.weight(1f),
-              onClick = onOpenCalendar
-            )
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-          ) {
-            MetricTile(
+            BloomMetricCard(
+              label = "Average Cycle",
+              value = snapshot.averageCycleLength?.let { "${CycleAnalyticsEngine.format1(it)} Days" }
+                ?: "${profile?.defaultCycleLength ?: 28} Days",
+              sublabel = if (snapshot.completedCyclesCount > 0) "${snapshot.completedCyclesCount} cycles" else "Baseline",
               icon = Icons.Filled.Timeline,
-              title = "Average cycle",
-              value = snapshot.averageCycleLength?.let { "${CycleAnalyticsEngine.format1(it)} days" }
-                ?: "${profile?.defaultCycleLength ?: 28}d base",
-              subtitle = if (snapshot.completedCyclesCount > 0) {
-                "${snapshot.completedCyclesCount} completed cycle(s)"
-              } else "Building cycle history",
-              accent = MaterialTheme.colorScheme.primary,
+              iconTint = PhaseMenstrual,
               modifier = Modifier.weight(1f),
               onClick = onOpenInsights
             )
-            MetricTile(
+            BloomMetricCard(
+              label = "Recent Cramps",
+              value = snapshot.recentCrampAverage?.let {
+                when {
+                  it <= 1.2f -> "Mild (${CycleAnalyticsEngine.format1(it)})"
+                  it <= 2.8f -> "Moderate (${CycleAnalyticsEngine.format1(it)})"
+                  else -> "Strong (${CycleAnalyticsEngine.format1(it)})"
+                }
+              } ?: "None",
+              sublabel = "30-day average",
               icon = Icons.Filled.Favorite,
-              title = "Recent cramps",
-              value = snapshot.recentCrampAverage?.let { "${CycleAnalyticsEngine.format1(it)} / 5" } ?: "No data",
-              subtitle = "30-day logged average",
-              accent = MaterialTheme.colorScheme.tertiary,
+              iconTint = PhaseLuteal,
               modifier = Modifier.weight(1f),
-              onClick = onOpenTodayLog
+              onClick = onOpenMoreDetailsLog
             )
           }
 
@@ -317,106 +321,127 @@ fun TodayDashboardScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
           ) {
-            MetricTile(
+            BloomMetricCard(
+              label = "Top Mood",
+              value = snapshot.topLoggedMood ?: "Not logged",
+              sublabel = if (snapshot.moodSwingRatePercent > 0f) "Swings ${snapshot.moodSwingRatePercent.toInt()}%" else "Log mood",
               icon = Icons.Filled.Mood,
-              title = "Top mood",
-              value = snapshot.topLoggedMood ?: "No mood yet",
-              subtitle = if (snapshot.moodSwingRatePercent > 0f) {
-                "Swings on ${snapshot.moodSwingRatePercent.toInt()}% of logs"
-              } else "Log mood in seconds",
-              accent = MaterialTheme.colorScheme.secondary,
+              iconTint = PhaseOvulation,
               modifier = Modifier.weight(1f),
               onClick = onOpenTodayLog
             )
-            MetricTile(
+            BloomMetricCard(
+              label = "Average Sleep",
+              value = snapshot.averageSleepHours?.let { "${CycleAnalyticsEngine.format1(it)} hrs" } ?: "—",
+              sublabel = "Daily check-ins",
               icon = Icons.Filled.Bedtime,
-              title = "Sleep average",
-              value = snapshot.averageSleepHours?.let { "${CycleAnalyticsEngine.format1(it)} hrs" } ?: "Optional",
-              subtitle = "In More details",
-              accent = MaterialTheme.colorScheme.tertiary,
+              iconTint = PhaseFollicular,
               modifier = Modifier.weight(1f),
-              onClick = onOpenTodayLog
+              onClick = onOpenMoreDetailsLog
             )
           }
         }
       }
 
-      // Personal Insight Spotlight or Botanical Empty State
+      // Your Insight Today Card with bottom-right sakura blossom
       item {
         val topInsight = snapshot.personalInsights.firstOrNull()
-        if (topInsight != null) {
-          BloomCard(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-            onClick = onOpenInsights
+        BloomSurfaceCard(
+          tier = BloomSurfaceTier.WHITE,
+          onClick = onOpenInsights,
+          botanicalPlacements = listOf(
+            BotanicalPlacement(
+              motif = BotanicalMotif.BOTTOM_RIGHT_CLUSTER,
+              alignment = Alignment.BottomEnd,
+              width = 96.dp,
+              height = 74.dp,
+              offsetX = 8.dp,
+              offsetY = 6.dp,
+              alpha = 0.85f
+            )
+          ),
+          modifier = Modifier.testTag("home_insight_card")
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
           ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-              Icon(
-                Icons.Filled.AutoAwesome,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-              )
-              Text(
-                text = "Personal Insight • ${topInsight.category}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-              )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(text = topInsight.title, style = MaterialTheme.typography.titleMedium)
-            Spacer(modifier = Modifier.height(4.dp))
+            Icon(
+              imageVector = Icons.Filled.AutoAwesome,
+              contentDescription = null,
+              tint = colors.primaryAction,
+              modifier = Modifier.size(18.dp)
+            )
             Text(
-              text = topInsight.statement,
-              style = MaterialTheme.typography.bodyMedium,
-              color = MaterialTheme.colorScheme.onSurface
+              text = "Your Insight Today",
+              style = typography.headlineSmall.copy(fontFamily = PlayfairDisplayFontFamily),
+              color = colors.textHeadline
             )
           }
-        } else {
-          BloomCard {
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = topInsight?.statement
+              ?: "Log your period, mood, and sleep locally to unlock personal cycle patterns computed strictly on your device.",
+            style = typography.bodyMedium,
+            color = colors.textBody,
+            modifier = Modifier.fillMaxWidth(0.84f)
+          )
+        }
+      }
+
+      // Cycle Anomaly Notice Card
+      item {
+        val alert = snapshot.anomalies.firstOrNull()
+        if (alert != null) {
+          BloomSurfaceCard(
+            tier = BloomSurfaceTier.BLUSH_TINT,
+            onClick = onOpenInsights,
+            modifier = Modifier.testTag("home_anomaly_card")
+          ) {
             Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(14.dp)
+              verticalAlignment = Alignment.Top,
+              horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-              Image(
-                painter = painterResource(id = R.drawable.img_botanical_hero),
-                contentDescription = "Botanical cycle wellness",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                  .size(72.dp)
-                  .clip(RoundedCornerShape(16.dp))
+              Icon(
+                imageVector = Icons.Filled.WarningAmber,
+                contentDescription = "Cycle notice",
+                tint = colors.primaryAction,
+                modifier = Modifier.size(22.dp)
               )
-              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Personal insights unlock as you log", style = MaterialTheme.typography.titleMedium)
+              Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                  text = "Tap Log Today or tap any date in Calendar to record flow, cramps, moods, and symptoms. Every insight is computed locally from your own history.",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                  text = "Cycle Anomaly Notice • ${alert.title}",
+                  style = typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                  color = colors.textHeadline
+                )
+                Text(
+                  text = alert.detail,
+                  style = typography.bodySmall,
+                  color = colors.textBody
                 )
               }
             }
           }
-        }
-      }
-
-      item {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically
-        ) {
-          Icon(
-            Icons.Filled.Info,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp)
-          )
-          Text(
-            text = "Predictions are estimated from your logs and are observational, not medical diagnosis.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
+        } else {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 4.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Info,
+              contentDescription = null,
+              tint = colors.textMuted,
+              modifier = Modifier.size(15.dp)
+            )
+            Text(
+              text = "All predictions are computed locally on your device and are observational, not medical advice.",
+              style = typography.bodySmall,
+              color = colors.textMuted
+            )
+          }
         }
       }
     }
@@ -424,42 +449,39 @@ fun TodayDashboardScreen(
 }
 
 @Composable
-private fun MetricTile(
+private fun QuickActionSquareTile(
+  label: String,
   icon: ImageVector,
-  title: String,
-  value: String,
-  subtitle: String,
-  accent: Color,
-  modifier: Modifier = Modifier,
-  onClick: () -> Unit
+  active: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier
 ) {
-  BloomCard(
-    modifier = modifier,
-    onClick = onClick
+  val colors = BloomTheme.colors
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(16.dp),
+    color = if (active) colors.primaryAccent else colors.surfaceCardTint,
+    border = BorderStroke(1.dp, if (active) colors.primaryAccent else colors.borderSubtle),
+    modifier = modifier.defaultMinSize(minHeight = 62.dp)
   ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp)
+    Column(
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-      Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+      Icon(
+        imageVector = icon,
+        contentDescription = null,
+        tint = if (active) Color.White else colors.primaryAction,
+        modifier = Modifier.size(20.dp)
+      )
       Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        text = label,
+        style = BloomTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = if (active) Color.White else colors.secondaryBrand,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
     }
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-      text = value,
-      style = MaterialTheme.typography.titleLarge,
-      fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onSurface
-    )
-    Spacer(modifier = Modifier.height(2.dp))
-    Text(
-      text = subtitle,
-      style = MaterialTheme.typography.bodySmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
   }
 }

@@ -28,7 +28,10 @@ class MainActivity : FragmentActivity() {
       when (intent?.action) {
         Intent.ACTION_DATE_CHANGED,
         Intent.ACTION_TIME_CHANGED,
-        Intent.ACTION_TIMEZONE_CHANGED -> mainViewModel.refreshCurrentDate()
+        Intent.ACTION_TIMEZONE_CHANGED -> {
+          mainViewModel.refreshCurrentDate()
+          mainViewModel.syncRemindersNow()
+        }
       }
     }
   }
@@ -37,13 +40,17 @@ class MainActivity : FragmentActivity() {
     super.onCreate(savedInstanceState)
     // Protect initial loading frames and recent-app snapshots until non-sensitive screen is confirmed.
     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    com.example.notifications.BloomReminderScheduler.ensureChannels(applicationContext)
     enableEdgeToEdge()
 
     lifecycle.addObserver(
       LifecycleEventObserver { _, event ->
         when (event) {
           Lifecycle.Event.ON_START -> registerDateChangeReceiver()
-          Lifecycle.Event.ON_RESUME -> mainViewModel.refreshCurrentDate()
+          Lifecycle.Event.ON_RESUME -> {
+            mainViewModel.refreshCurrentDate()
+            mainViewModel.syncRemindersNow()
+          }
           Lifecycle.Event.ON_STOP -> {
             unregisterDateChangeReceiver()
             if (!isChangingConfigurations) {

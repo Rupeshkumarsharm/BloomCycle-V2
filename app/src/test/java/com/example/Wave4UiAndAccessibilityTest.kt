@@ -146,7 +146,9 @@ class Wave4UiAndAccessibilityTest {
     }
     composeRule.waitForIdle()
 
-    // Step 0 -> Step 1 -> Step 2 (Optional past cycles)
+    // Step 0 (Splash) -> Step 1 (Privacy) -> Step 2 (Profile) -> Step 3 (Optional past cycles)
+    composeRule.onNodeWithTag("onboarding_next_btn").performClick()
+    composeRule.waitForIdle()
     composeRule.onNodeWithTag("onboarding_next_btn").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("onboarding_next_btn").performClick()
